@@ -51,9 +51,11 @@ result<membership_type,model_type> em(
 
         double J=res.H+res.PL;
         double old_J=0;
-        
+        unsigned int em_iteration=0;
+
         do
         {
+            em_iteration++;
             res.membership.e_step (res.model, net);
             res.H = res.membership.entropy();
             
@@ -73,7 +75,8 @@ result<membership_type,model_type> em(
 
             J=res.H+res.PL;
 
-        } while(J-old_J > TOL_EM);
+        // relative tolerance: J scales with the number of dyads
+        } while(J-old_J > TOL_EM * std::max(1.0, std::abs(J)) && em_iteration < EM_ITER_MAX);
         
         #ifdef DEBUG_EM
         fprintf(stderr,"EM finised\n");
