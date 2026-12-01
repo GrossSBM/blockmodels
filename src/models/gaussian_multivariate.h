@@ -395,7 +395,7 @@ double m_step(LBM & membership,
         PL += -.5 * accu( 
                     (mu_tilde.slice(k) % mu_tilde.slice(k))
                     %
-                    (membership.Z1.t() * net.MonesZ * membership.Z2)
+                    (membership.Z1.t() * net.Mones * membership.Z2)
                     )
                + accu( 
                     mu_tilde.slice(k)
