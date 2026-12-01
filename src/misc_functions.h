@@ -30,28 +30,6 @@ mat fill_diag(mat the_mat, double value)
 }
 
 inline
-void accu_log_fact(mat & M, double & with_diag, double & without_diag)
-{
-    with_diag = 0;
-    double diag = 0;
-
-    for(unsigned int i=0;i<M.n_rows;i++)
-    {
-        for(unsigned int j=0;j<M.n_cols;j++)
-        {
-            double v=0;
-            for(unsigned int k=2; k<=M(i,j); k++)
-                v+=log(static_cast<double>(k));
-            with_diag+=v;
-            if(i==j)
-                diag+=v;
-        }
-    }
-
-    without_diag = with_diag-diag;
-}
-
-inline
 vec vech(const mat & M)
 {
     unsigned int n=M.n_rows;

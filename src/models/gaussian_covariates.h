@@ -10,55 +10,34 @@ class gaussian_covariates : public bfgs_model
 {
     public:
 
-    class network : public scalar_network
+    class network : public covariates_network
     {
         public:
-        cube covariates; // 0 on the missing dyads
-
-        // over the observed dyads ([1]: off the diagonal): <A,A>, <A,X_k>, <X_k,X_l>
+        // over the observed dyads ([1]: off the diagonal): <A,A>, <X_k,X_l>
         double AA[2];
-        vec AX[2];
         mat XX[2];
 
-        // products with the memberships, constant during an M step
-        mat Za, Zb, ZAZ, N;
+        // Za' M Zb, Za' X_k Zb, constant during an M step
+        mat N;
         std::vector<mat> ZXZ;
-        bool zd_cached;
 
-        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]), false, false)
+        network(Rcpp::List & network_from_R) : covariates_network(network_from_R, false)
         {
-            Rcpp::List covariates_list = network_from_R["covariates"];
-            unsigned int K = covariates_list.size();
-            covariates.set_size(adj.n_rows,adj.n_cols,K);
-            for(unsigned int k=0; k<K; k++)
-            {
-                covariates.slice(k) = Rcpp::as<mat>(covariates_list[k]);
-                if(has_na) covariates.slice(k) %= mask;
-            }
+            unsigned int K = covariates.n_slices;
             for(int zd=0; zd<2; zd++)
             {
-                double dA = zd ? accu(adj_diag % adj_diag) : 0;
-                AA[zd] = sum_square - dA;
-                AX[zd].set_size(K);
+                AA[zd] = sum_square - (zd ? accu(adj_diag % adj_diag) : 0);
                 XX[zd].set_size(K,K);
                 for(unsigned int k=0; k<K; k++)
-                {
-                    AX[zd](k) = accu(adj % covariates.slice(k)) - (zd ? dot(adj_diag, covariates.slice(k).diag()) : 0);
                     for(unsigned int l=0; l<=k; l++)
                         XX[zd](k,l) = XX[zd](l,k) = accu(covariates.slice(k) % covariates.slice(l))
                             - (zd ? dot(covariates.slice(k).diag(), covariates.slice(l).diag()) : 0);
-                }
             }
         }
 
-        // Za' A Zb, Za' M Zb, Za' X_k Zb, recomputed only when the memberships change
         void update(const mat & Za_new, const mat & Zb_new, bool zd)
         {
-            if(Za.n_elem > 0 && zd == zd_cached && size(Za) == size(Za_new) && size(Zb) == size(Zb_new)
-               && std::equal(Za.begin(), Za.end(), Za_new.begin()) && std::equal(Zb.begin(), Zb.end(), Zb_new.begin()))
-                return;
-            Za = Za_new; Zb = Zb_new; zd_cached = zd;
-            ZAZ = Za.t() * AZ(Zb, zd, false);
+            if(!covariates_network::update(Za_new, Zb_new, zd)) return;
             N = ZtMZ(Za, Zb, zd);
             ZXZ.resize(covariates.n_slices);
             for(unsigned int k=0; k<covariates.n_slices; k++)

@@ -126,6 +126,47 @@ struct scalar_network
     }
 };
 
+// Scalar network with covariates on the edges (dense), set to 0 on the missing dyads
+struct covariates_network : public scalar_network
+{
+    cube covariates;
+    vec AX[2]; // <A,X_k> over the observed dyads ([1]: off the diagonal)
+
+    // Za' A Zb, recomputed only when the memberships change
+    mat Za, Zb, ZAZ;
+    bool zd_cached;
+
+    covariates_network(Rcpp::List & network_from_R, bool with_log_fact)
+        : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]), with_log_fact, false)
+    {
+        Rcpp::List covariates_list = network_from_R["covariates"];
+        unsigned int K = covariates_list.size();
+        covariates.set_size(adj.n_rows,adj.n_cols,K);
+        for(unsigned int k=0; k<K; k++)
+        {
+            covariates.slice(k) = Rcpp::as<mat>(covariates_list[k]);
+            if(has_na) covariates.slice(k) %= mask;
+        }
+        for(int zd=0; zd<2; zd++)
+        {
+            AX[zd].set_size(K);
+            for(unsigned int k=0; k<K; k++)
+                AX[zd](k) = accu(adj % covariates.slice(k)) - (zd ? dot(adj_diag, covariates.slice(k).diag()) : 0);
+        }
+    }
+
+    // true when the products were recomputed
+    bool update(const mat & Za_new, const mat & Zb_new, bool zd)
+    {
+        if(Za.n_elem > 0 && zd == zd_cached && size(Za) == size(Za_new) && size(Zb) == size(Zb_new)
+           && std::equal(Za.begin(), Za.end(), Za_new.begin()) && std::equal(Zb.begin(), Zb.end(), Zb_new.begin()))
+            return false;
+        Za = Za_new; Zb = Zb_new; zd_cached = zd;
+        ZAZ = Za.t() * AZ(Zb, zd, false);
+        return true;
+    }
+};
+
 // A Zc, M Zc, A' Zr, M' Zr, recomputed only when the memberships change
 struct scalar_products
 {
