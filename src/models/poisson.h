@@ -60,7 +60,7 @@ void e_fixed_step(SBM & membership, poisson & model, poisson::network & net, mat
     lZ+= p.AZ * log(model.lambda).t()
        - p.MZ * model.lambda.t()
        + p.AtZ * log(model.lambda)
-       - p.MZ * model.lambda;
+       - p.MtZ * model.lambda;
 }
 
 template<>

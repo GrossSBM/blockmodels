@@ -135,7 +135,7 @@ void e_fixed_step(SBM & membership,
     lZ += 1.0/(2*model.sigma2) * (
             - p.MZ * (model.mu.t() % model.mu.t())
             + 2 * p.AZ * model.mu.t()
-            - p.MZ * (model.mu % model.mu)
+            - p.MtZ * (model.mu % model.mu)
             + 2 * p.AtZ * model.mu
         );
 }
