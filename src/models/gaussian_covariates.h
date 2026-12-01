@@ -135,7 +135,7 @@ class gaussian_covariates : public bfgs_model
          */
         mu = (membership.Z1.t() * net.adj * membership.Z2)
               /
-             (membership.Z1.t() * net.MonesZD * membership.Z2);
+             (membership.Z1.t() * net.Mones * membership.Z2);
 
         beta.set_size(net.covariates.n_slices);
         beta.fill(0);
@@ -231,7 +231,7 @@ void e_fixed_step(SBM & membership,
     lZ += 1.0/(2*model.sigma2) * (
             - net.MonesZD * membership.Z * (model.mu.t() % model.mu.t())
             + 2 * adjmBZD * membership.Z * model.mu.t()
-            - net.MonesZD * membership.Z * (model.mu % model.mu)
+            - net.MonesZD.t() * membership.Z * (model.mu % model.mu)
             + 2 * adjmBZD.t() * membership.Z * model.mu
         );
 }
