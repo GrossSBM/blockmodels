@@ -3,59 +3,20 @@ class gaussian_multivariate_independent
 {
     public:
 
-    class network
+    class network : public multivariate_network
     {
         public:
-        /* Here you should put all the variable which define the network
-         * for scalar model, a mat field is good choice.
-         * See bernoulli, poisson model for example.
-         *
-         * Covariates must also stocked here.
-         * See poisson_covariates model for example
-         */
-        cube adj;
-
-
-        /* Here you should add all precomputed values which depends only on the
-         * network usefull in various functions, to avoid computing these value
-         * many time.
-         */
-        cube adjZ;
-        mat Mones;
-        mat MonesZ;
         vec accu_adj_square;
         vec accu_adjZ_square;
 
-        network(Rcpp::List & network_from_R)
+        network(Rcpp::List & network_from_R) : multivariate_network(network_from_R)
         {
-            /* Here you must define how initialize the fields describing the
-             * network. Precomputed value must be computed here.
-             * See bernoulli, poisson or poisson_covariates for example.
-             *
-             * For scalar network, the provided list have a adjacency field
-             * which contains the adjacency matrix.
-             * For scalar network with covariates vectors on edges (existent or
-             * not), the provided list have a covariates field which contain a
-             * list of matrices. This matrices have the same size than the
-             * adjacency matrix, and the i-th matrix is the matrix of the i-th
-             * covariate on all edges.
-             */
-            Rcpp::List adj_list = network_from_R["adjacency"];
-            mat first_mat = Rcpp::as<mat>( adj_list[0] );
-            adj.set_size(first_mat.n_rows, first_mat.n_cols, adj_list.size());
-            for(int k=0; k<adj_list.size(); k++)
-                adj.slice(k) = Rcpp::as<mat>(adj_list[k]);
-
-            Mones = ones<mat>(first_mat.n_rows, first_mat.n_cols);
-            MonesZ = fill_diag(Mones,0);
-            adjZ.set_size(adj.n_rows,adj.n_cols,adj.n_slices);
             accu_adj_square.set_size(adj.n_slices);
             accu_adjZ_square.set_size(adj.n_slices);
             for(unsigned int k=0; k<adj.n_slices; k++)
             {
-                adjZ.slice(k) = fill_diag(adj.slice(k),0);
-                accu_adj_square(k) = accu(adj.slice(k) % adj.slice(k));
-                accu_adjZ_square(k) = accu(adjZ.slice(k) % adjZ.slice(k));
+                accu_adj_square(k) = sum_squares(k, false);
+                accu_adjZ_square(k) = sum_squares(k, true);
             }
         }
     };
@@ -176,10 +137,10 @@ void e_fixed_step(SBM & membership,
     for(unsigned int k=0;k<net.adj.n_slices;k++)
     {
         lZ += 1.0/(2*model.sigma2(k)) * (
-                - net.MonesZ * membership.Z * (model.mu.slice(k).t() % model.mu.slice(k).t())
-                + 2 * net.adjZ.slice(k) * membership.Z * model.mu.slice(k).t()
-                - net.MonesZ.t() * membership.Z * (model.mu.slice(k) % model.mu.slice(k))
-                + 2 * net.adjZ.slice(k).t() * membership.Z * model.mu.slice(k));
+                - net.onesZ(membership.Z, membership.Z.n_rows, true) * (model.mu.slice(k).t() % model.mu.slice(k).t())
+                + 2 * net.AkZ(k, membership.Z, true, false) * model.mu.slice(k).t()
+                - net.onesZ(membership.Z, membership.Z.n_rows, true) * (model.mu.slice(k) % model.mu.slice(k))
+                + 2 * net.AkZ(k, membership.Z, true, true) * model.mu.slice(k));
     }
 }
 
@@ -207,8 +168,8 @@ void e_fixed_step(SBM_sym & membership,
     for(unsigned int k=0;k<net.adj.n_slices;k++)
     {
         lZ += 1.0/(2*model.sigma2(k)) * (
-                - net.MonesZ * membership.Z * (model.mu.slice(k).t() % model.mu.slice(k).t())
-                + 2 * net.adjZ.slice(k) * membership.Z * model.mu.slice(k).t());
+                - net.onesZ(membership.Z, membership.Z.n_rows, true) * (model.mu.slice(k).t() % model.mu.slice(k).t())
+                + 2 * net.AkZ(k, membership.Z, true, false) * model.mu.slice(k).t());
     }
 }
 
@@ -238,10 +199,10 @@ void e_fixed_step(LBM & membership,
     for(unsigned int k=0;k<net.adj.n_slices;k++)
     {
         lZ1 += 1.0/(2*model.sigma2(k)) * (
-                - net.Mones * membership.Z2 * (model.mu.slice(k).t() % model.mu.slice(k).t())
+                - net.onesZ(membership.Z2, membership.Z1.n_rows, false) * (model.mu.slice(k).t() % model.mu.slice(k).t())
                 + 2 * net.adj.slice(k) * membership.Z2 * model.mu.slice(k).t());
         lZ2 += 1.0/(2*model.sigma2(k)) * (
-                - net.Mones.t() * membership.Z1 * (model.mu.slice(k) % model.mu.slice(k))
+                - net.onesZ(membership.Z1, membership.Z2.n_rows, false) * (model.mu.slice(k) % model.mu.slice(k))
                 + 2 * net.adj.slice(k).t() * membership.Z1 * model.mu.slice(k));
     }
 }
@@ -267,10 +228,10 @@ double m_step(SBM & membership,
               gaussian_multivariate_independent & model,
               gaussian_multivariate_independent::network & net)
 {
-    mat provdiv = membership.Z.t() * net.MonesZ * membership.Z;
+    mat provdiv = net.ZtOZ(membership.Z, membership.Z, true);
     for(unsigned int k=0; k<net.adj.n_slices;k++)
     {
-        model.mu.slice(k) = (membership.Z.t() * net.adjZ.slice(k) * membership.Z)
+        model.mu.slice(k) = (membership.Z.t() * net.AkZ(k, membership.Z, true, false))
                             /
                             provdiv;
     }
@@ -283,13 +244,13 @@ double m_step(SBM & membership,
                 (
                     (model.mu.slice(k) % model.mu.slice(k))
                     %
-                    ( membership.Z.t() * net.MonesZ * membership.Z )
+                    ( net.ZtOZ(membership.Z, membership.Z, true) )
                 )
                 -
                 (
                     2 * model.mu.slice(k)
                     %
-                    (membership.Z.t() * net.adjZ.slice(k) * membership.Z)
+                    (membership.Z.t() * net.AkZ(k, membership.Z, true, false))
                 )
             );
 
@@ -349,7 +310,7 @@ double m_step(LBM & membership,
               gaussian_multivariate_independent & model,
               gaussian_multivariate_independent::network & net)
 {
-    mat provdiv = membership.Z1.t() * net.Mones * membership.Z2;
+    mat provdiv = net.ZtOZ(membership.Z1, membership.Z2, false);
     for(unsigned int k=0; k<net.adj.n_slices;k++)
     {
         model.mu.slice(k) = (membership.Z1.t() * net.adj.slice(k) * membership.Z2)
@@ -365,7 +326,7 @@ double m_step(LBM & membership,
                 (
                     (model.mu.slice(k) % model.mu.slice(k))
                     %
-                    ( membership.Z1.t() * net.Mones * membership.Z2 )
+                    ( net.ZtOZ(membership.Z1, membership.Z2, false) )
                 )
                 -
                 (
