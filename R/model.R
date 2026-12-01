@@ -101,7 +101,7 @@ setRefClass("model",
 
             if(length(ncores)==0)
             {
-                ncores <<- detectCores()
+                ncores <<- default_ncores()
             }
         },
         save_now = function()
@@ -149,6 +149,7 @@ setRefClass("model",
         },
         estimate = function(reinitialization_effort=1)
         {
+            single_threaded_blas() # the workers are the parallelism
             if(!any(last_reinitialization_effort==reinitialization_effort))
             {
                 digest_already_splitted <<- list()
