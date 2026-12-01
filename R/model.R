@@ -38,7 +38,8 @@ setRefClass("model",
 
         ncores = "numeric",
 
-        network_cache = "ANY" # network built once in C++ (external pointer)
+        network_cache = "ANY", # network built once in C++ (external pointer)
+        log_n_data_cache = "numeric" # log(data_number()), O(n^2)
     ),
     methods = list(
         postinit = function()
@@ -356,7 +357,7 @@ setRefClass("model",
 
                 good <- FALSE
 
-                log_n_data <- log(.self$data_number()) # once: O(n^2)
+                log_n_data <- .self$log_data_number()
                 ICLs <- sapply(results, function(r){
                             r$PL - .5*(r$model$n_parameters * log_n_data + cc_ICL_penalty(r$membership))
                       })
@@ -509,7 +510,7 @@ setRefClass("model",
                 digests<-digests[is.na(quals)]
 
                 .self$network_ptr() # before forking: shared by the workers
-                log_n_data <- log(.self$data_number())
+                log_n_data <- .self$log_data_number()
                 naquals<- simplify2array(
                     parallel_lapply(
                         inits,
@@ -551,6 +552,14 @@ setRefClass("model",
                     .self$network_ptr(),
                     TRUE)
                 )
+        },
+        log_data_number = function()
+        {
+            if(length(log_n_data_cache) == 0)
+            {
+                log_n_data_cache <<- log(.self$data_number())
+            }
+            log_n_data_cache
         },
         network_ptr = function()
         {

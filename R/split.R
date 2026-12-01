@@ -1,12 +1,13 @@
-# Weighted 2-means of the points (columns of coordinates_t), started from the heaviest ones
-coordinates_split <- function(coordinates_t, mass){
+# Weighted 2-means of the points, started from the heaviest ones; point i is the concatenation
+# of the columns i of the blocks (matrices with one column per point)
+coordinates_split <- function(blocks, mass){
     o <- order(-mass)
     io <- 1:length(o)
     io[o] <- 1:length(o)
 
-    storage.mode(coordinates_t) <- "double"
+    blocks <- lapply(blocks, function(b) { if(!is.double(b)) storage.mode(b) <- "double"; b })
     C<-.Call( "split",
-             list(coordinates_t=coordinates_t,
+             list(blocks=blocks,
                   order=o - 1L,
                   mass=as.double(mass[o])),
              PACKAGE = "blockmodels" )
