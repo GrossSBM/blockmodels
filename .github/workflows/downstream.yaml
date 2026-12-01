@@ -50,13 +50,20 @@ jobs:
         with:
           use-public-rspm: true
 
-      # a Remotes field pointing to another version of blockmodels would
-      # conflict with the version under test
-      - name: Drop the Remotes field of ${{ matrix.package }}
+      # a remote pointing to another version of blockmodels would conflict with the
+      # version under test; the other remotes (e.g. GREMLINS) are kept
+      - name: Drop the blockmodels remote of ${{ matrix.package }}
         shell: Rscript {0}
         run: |
           d <- read.dcf("downstream/DESCRIPTION", keep.white = TRUE)
-          write.dcf(d[, colnames(d) != "Remotes", drop = FALSE], "downstream/DESCRIPTION", keep.white = TRUE)
+          if ("Remotes" %in% colnames(d)) {
+            r <- trimws(strsplit(d[, "Remotes"], "[,\n]")[[1]])
+            repo <- sub(".*/", "", sub("[@#].*$", "", r))
+            r <- r[nzchar(r) & repo != "blockmodels"]
+            if (length(r) > 0) d[, "Remotes"] <- paste(r, collapse = ",\n    ")
+            else d <- d[, colnames(d) != "Remotes", drop = FALSE]
+          }
+          write.dcf(d, "downstream/DESCRIPTION", keep.white = TRUE)
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
