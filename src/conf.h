@@ -4,6 +4,7 @@
 #define TOL_F 1e-1
 #define TOL_EM 1e-8 // relative to |J| (absolute when |J| < 1)
 #define EM_ITER_MAX 1000
+#define USE_SQUAREM 1 // acceleration of the EM
 #define TOL_NODE_COV 1e-4
 #define TOL_NODE_COV_REL 1e-10
 
