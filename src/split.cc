@@ -24,9 +24,11 @@ SEXP split(SEXP sexp_vars)
     }
 
     mat old_classif;
+    unsigned int niter = 0;
 
     do
     {
+        niter++;
         old_classif = classif;
 
         for(unsigned int i=0;i<classif.n_rows;i++)
@@ -51,7 +53,7 @@ SEXP split(SEXP sexp_vars)
         centroids.row(0) /= 1.0*S(0);
         centroids.row(1) /= 1.0*S(1);
 
-    } while(accu(classif-old_classif!=0)!=0);
+    } while(accu(classif-old_classif!=0)!=0 && niter < coordinates.n_rows); // as kmeans: no endless cycle
 
     return Rcpp::wrap(classif);
 }

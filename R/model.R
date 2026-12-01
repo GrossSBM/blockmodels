@@ -371,9 +371,10 @@ setRefClass("model",
 
                 good <- FALSE
 
+                log_n_data <- log(.self$data_number()) # once: O(n^2)
                 ICLs <- sapply(results, function(r){
                             r$PL - .5*(r$model$n_parameters *
-                                        log(.self$data_number())
+                                        log_n_data
                                 +
                                 getRefClass(membership_name)(
                                         from_cc=r$membership)$ICL_penalty())
@@ -563,6 +564,7 @@ setRefClass("model",
                 inits<-inits[is.na(quals)]
 
                 .self$network_ptr() # before forking: shared by the workers
+                log_n_data <- log(.self$data_number())
                 naquals<- simplify2array(
                     parallel_lapply(
                         inits,
@@ -577,7 +579,7 @@ setRefClass("model",
                                             FALSE)
 
                             local_ICL <- r$PL - .5*(r$model$n_parameters *
-                                                log(.self$data_number())
+                                                log_n_data
                                         +
                                         getRefClass(membership_name)(
                                                 from_cc=r$membership)$ICL_penalty())

@@ -10,16 +10,8 @@ blockmodelskmeans <- function(coordinates,k)
         return(c(matrix(1,n,1)))
     }
 
-    centroids <- matrix(0,k,dim)
-
-    dists <- as.matrix( dist( coordinates ))
-
-    choosen <- which(dists==max(dists),arr.ind = TRUE)[1,c('row','col')]
-
-    while(length(choosen)<k)
-    {
-        choosen<-c(choosen,which.max(apply(dists[choosen,],2,min)))
-    }
+    # farthest points as seeds, without the n x n distance matrix
+    choosen <- .Call("farthest_points", coordinates, k, PACKAGE = "blockmodels")
 
     centroids <- coordinates[choosen,]
 
