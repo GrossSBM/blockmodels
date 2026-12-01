@@ -205,7 +205,6 @@ class bernoulli_covariates_fast : public bfgs_model
 
 
 
-
 /* Function for the model.
  */
 
@@ -226,7 +225,6 @@ class bernoulli_covariates_fast : public bfgs_model
  * logf(i,j,q,l) is a quicker way to write log(f(i,j,q,l))
  *
  ******************************************************************************/
-
 
 
 
@@ -293,7 +291,6 @@ void e_fixed_step(SBM & membership,
 
 
 
-
 /* Usefull, Optional
  *
  * If you have direct formula to compute the following form, use it, else skip
@@ -329,7 +326,6 @@ void e_fixed_step(SBM_sym & membership,
         }
     }
 }
-
 
 
 
@@ -380,7 +376,6 @@ void e_fixed_step(LBM & membership,
 
 
 
-
 /* Usefull, Optional
  *
  * If you have a explicit formula to compute the maximum of PL in respect to
@@ -399,7 +394,6 @@ void e_fixed_step(LBM & membership,
 //               bernoulli_covariates_fast::network & net)
 // {
 // }
-
 
 
 
@@ -426,7 +420,6 @@ void e_fixed_step(LBM & membership,
 
 
 
-
 /* Usefull, Optional
  *
  * If you have a explicit formula to compute the maximum of PL in respect to
@@ -449,7 +442,6 @@ void e_fixed_step(LBM & membership,
 
 
 
-
 /* If you have defined m_step(SBM &, bernoulli_covariates_fast &, bernoulli_covariates_fast::network &)
  * Then
  *     Useless
@@ -461,43 +453,6 @@ void e_fixed_step(LBM & membership,
  *
  * See poisson_covariate for example.
  */
-
-template<>
-inline
-double PL(bernoulli_covariates_fast & model,
-          SBM & membership,
-          bernoulli_covariates_fast::network & net)
-{
-    std::vector<mat> power_BoT, power_moT;
-    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
-
-    std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
-    for(unsigned int t=0;t<=2*bcf_K;t++)
-    {
-        Z_power_BoT_Z[t] = membership.Z.t() * power_BoT[t] * membership.Z;
-    }
-    
-    double value = 0;
-    value += accu( (membership.Z.t() * net.adjDZ * membership.Z) % model.m );
-    value += bcf_T * accu( 
-                membership.Z.t() * (net.adjD % power_BoT[1]) * membership.Z
-            );
-
-    for(unsigned int k=0; k<=bcf_K; k++)
-    {
-        for(unsigned int t=0; t<=2*k; t++)
-        {
-            value += bcf[k][t] * accu(
-                    ( Z_power_BoT_Z[2*k-t] )
-                    %
-                    ( power_moT[t] )
-                    );
-        }
-    }
-    return(value);
-}
-
-
 
 
 
@@ -514,41 +469,6 @@ double PL(bernoulli_covariates_fast & model,
  * See poisson_covariate for example.
  */
 
-template<>
-inline
-double PL(bernoulli_covariates_fast & model,
-          SBM_sym & membership,
-          bernoulli_covariates_fast::network & net)
-{
-    std::vector<mat> power_BoT, power_moT;
-    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
-    
-    std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
-    for(unsigned int t=0;t<=2*bcf_K;t++)
-    {
-        Z_power_BoT_Z[t] = membership.Z.t() * power_BoT[t] * membership.Z;
-    }
-    
-    double value = 0;
-    value += accu( (membership.Z.t() * net.adjDZ * membership.Z) % model.m );
-    value += bcf_T * accu( 
-                membership.Z.t() * (net.adjD % power_BoT[1]) * membership.Z
-            );
-
-    for(unsigned int k=0; k<=bcf_K; k++)
-    {
-        for(unsigned int t=0; t<=2*k; t++)
-        {
-            value += bcf[k][t] * accu(
-                    ( Z_power_BoT_Z[2*k-t] )
-                    %
-                    ( power_moT[t] )
-                    );
-        }
-    }
-    return(.5 * value);
-}
-
 
 
 
@@ -564,44 +484,7 @@ double PL(bernoulli_covariates_fast & model,
  * See poisson_covariate for example.
  */
 
-template<>
-inline
-double PL(bernoulli_covariates_fast & model,
-          LBM & membership,
-          bernoulli_covariates_fast::network & net)
-{
-    std::vector<mat> power_BoT, power_moT;
-    bcf_powers(model, net, false, membership.Z1.n_cols, membership.Z2.n_cols, power_BoT, power_moT);
-    
-    std::vector<mat> Z1_power_BoT_Z2(2*bcf_K+1);
-    for(unsigned int t=0;t<=2*bcf_K;t++)
-    {
-        Z1_power_BoT_Z2[t] = membership.Z1.t() * power_BoT[t] * membership.Z2;
-    }
-    
-
-    double value = 0;
-    value += accu( (membership.Z1.t() * net.adjD * membership.Z2) % model.m );
-    value += bcf_T * accu( 
-                membership.Z1.t() * (net.adjD % power_BoT[1]) * membership.Z2
-            );
-
-    for(unsigned int k=0; k<=bcf_K; k++)
-    {
-        for(unsigned int t=0; t<=2*k; t++)
-        {
-            value += bcf[k][t] * accu(
-                    ( Z1_power_BoT_Z2[2*k-t] )
-                    %
-                    ( power_moT[t] )
-                    );
-        }
-    }
-    return(value);
-}
             
-
-
 
 
 
@@ -635,7 +518,6 @@ vec bernoulli_covariates_fast::to_vector()
 
 
 
-
 /* If m_step(SBM &, bernoulli_covariates_fast &, bernoulli_covariates_fast::network) is not defined
  * Then
  *     Usefull, Mandatory
@@ -657,7 +539,6 @@ bernoulli_covariates_fast::bernoulli_covariates_fast(SBM & membership, const vec
     n_parameters = vectorized.n_elem;
     symmetric = false;
 }
-
 
 
 
@@ -687,7 +568,6 @@ bernoulli_covariates_fast::bernoulli_covariates_fast(SBM_sym & membership, const
 
 
 
-
 /* If m_step(LBM &, bernoulli_covariates_fast &, bernoulli_covariates_fast::network) is not defined
  * Then
  *     Usefull, Mandatory
@@ -710,7 +590,6 @@ bernoulli_covariates_fast::bernoulli_covariates_fast(LBM & membership, const vec
     n_parameters = vectorized.n_elem;
     symmetric=false;
 }
-
 
 
 
@@ -750,7 +629,6 @@ double maximum_step_in_direction(membership_type & membership,
 
 
 
-
 /* If you have defined m_step(SBM &, bernoulli_covariates_fast &, bernoulli_covariates_fast::network &)
  * Then
  *     Useless
@@ -783,49 +661,6 @@ vec bcf_dbeta(const std::vector<mat> & power_BoT, const std::vector<mat> & power
     return dbeta;
 }
 
-template<>
-inline
-vec grad(bernoulli_covariates_fast & model,
-         SBM & membership,
-         bernoulli_covariates_fast::network & net)
-{
-    std::vector<mat> power_BoT, power_moT;
-    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
-
-    std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
-
-    for(unsigned int t=0; t<2*bcf_K;t++) // the last is never used
-    {
-        Z_power_BoT_Z[t]=membership.Z.t() * power_BoT[t] * membership.Z;
-    }
-
-    mat dm = membership.Z.t() * net.adjDZ * membership.Z;
-
-    for(unsigned int k=0;k<=bcf_K;k++)
-    {
-        for(unsigned int t=1;t<=2*k;t++) // t=1..
-        {
-            dm += bcf[k][t] * t / bcf_T * 
-                (
-                 power_moT[t-1] 
-                 % 
-                 (Z_power_BoT_Z[2*k-t])
-                );
-        }
-    }
-
-    vec dbeta = bcf_dbeta(power_BoT, power_moT, membership.Z, membership.Z, net.adjDZ, net.covariates);
-
-    vec out(model.n_parameters);
-    vec vdm = reshape(dm,dm.n_elem,1);
-
-    out.subvec(0,vdm.n_elem-1) = vdm;
-    out.subvec(vdm.n_elem,model.n_parameters-1) = dbeta;
-
-    return(out);
-}
-
-
 
 
 
@@ -841,51 +676,6 @@ vec grad(bernoulli_covariates_fast & model,
  * See poisson_covariates for example.
  */
 
-template<>
-inline
-vec grad(bernoulli_covariates_fast & model,
-         SBM_sym & membership,
-         bernoulli_covariates_fast::network & net)
-{
-    std::vector<mat> power_BoT, power_moT;
-    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
-
-    std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
-
-    for(unsigned int t=0; t<2*bcf_K;t++) // the last is never used
-    {
-        Z_power_BoT_Z[t]=membership.Z.t() * power_BoT[t] * membership.Z;
-    }
-    
-    mat dm = membership.Z.t() * net.adjDZ * membership.Z;
-
-    for(unsigned int k=0;k<=bcf_K;k++)
-    {
-        for(unsigned int t=1;t<=2*k;t++) // t=1..
-        {
-            dm += bcf[k][t] * t / bcf_T * 
-                (
-                 power_moT[t-1] 
-                 % 
-                 ( Z_power_BoT_Z[2*k-t] )
-                );
-        }
-    }
-
-    vec dbeta = bcf_dbeta(power_BoT, power_moT, membership.Z, membership.Z, net.adjDZ, net.covariates);
-
-    vec out(model.n_parameters);
-    mat dm2 = 2*dm; // m_ql = m_lq: both terms
-    dm2.diag() = dm.diag();
-    vec vdm = vech(dm2);
-
-    out.subvec(0,vdm.n_elem-1) = vdm;
-    out.subvec(vdm.n_elem,model.n_parameters-1) = dbeta;
-
-    return(.5*out);
-}
-
-
 
 
 
@@ -900,49 +690,6 @@ vec grad(bernoulli_covariates_fast & model,
  *
  * See poisson_covariates for example.
  */
-
-template<>
-inline
-vec grad(bernoulli_covariates_fast & model,
-         LBM & membership,
-         bernoulli_covariates_fast::network & net)
-{
-    std::vector<mat> power_BoT, power_moT;
-    bcf_powers(model, net, false, membership.Z1.n_cols, membership.Z2.n_cols, power_BoT, power_moT);
-    
-    std::vector<mat> Z1_power_BoT_Z2(2*bcf_K+1);
-
-    for(unsigned int t=0; t<2*bcf_K;t++) // the last is never used
-    {
-        Z1_power_BoT_Z2[t]=membership.Z1.t() * power_BoT[t] * membership.Z2;
-    }
-
-    mat dm = membership.Z1.t() * net.adjD * membership.Z2;
-
-    for(unsigned int k=0;k<=bcf_K;k++)
-    {
-        for(unsigned int t=1;t<=2*k;t++) // t=1..
-        {
-            dm += bcf[k][t] * t / bcf_T * 
-                (
-                 power_moT[t-1] 
-                 % 
-                 ( Z1_power_BoT_Z2[2*k-t] )
-                );
-        }
-    }
-
-    vec dbeta = bcf_dbeta(power_BoT, power_moT, membership.Z1, membership.Z2, net.adjD, net.covariates);
-
-    vec out(model.n_parameters);
-    vec vdm = reshape(dm,dm.n_elem,1);
-
-    out.subvec(0,vdm.n_elem-1) = vdm;
-    out.subvec(vdm.n_elem,model.n_parameters-1) = dbeta;
-
-    return(out);
-}
-
 
 
 
@@ -970,7 +717,6 @@ vec grad(bernoulli_covariates_fast & model,
 //               unsigned int l)
 // {
 // }
-
 
 
 
@@ -1008,7 +754,6 @@ vec grad(bernoulli_covariates_fast & model,
 
 
 
-
 /* If one of the following specialization
  *     - PL(bernoulli_covariates_fast &, SBM &, bernoulli_covariates_fast::network)
  *     - PL(bernoulli_covariates_fast &, SBM_sym &, bernoulli_covariates_fast::network)
@@ -1031,3 +776,77 @@ vec grad(bernoulli_covariates_fast & model,
 //             unsigned int l)
 // {
 // }
+
+
+
+// PL and, if with_grad, dm and dbeta
+inline
+double bcf_eval(bernoulli_covariates_fast & model, bernoulli_covariates_fast::network & net, bool sbm,
+                const mat & Za, const mat & Zb, const mat & adjLin, bool with_grad, mat & dm, vec & dbeta)
+{
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, sbm, Za.n_cols, Zb.n_cols, power_BoT, power_moT);
+
+    std::vector<mat> ZPZ(2*bcf_K+1);
+    for(unsigned int t=0; t<=2*bcf_K; t++)
+        ZPZ[t] = Za.t() * power_BoT[t] * Zb;
+
+    mat ZAZ = Za.t() * adjLin * Zb;
+    double value = accu(ZAZ % model.m) + bcf_T * accu(Za.t() * (net.adjD % power_BoT[1]) * Zb);
+    for(unsigned int k=0; k<=bcf_K; k++)
+        for(unsigned int t=0; t<=2*k; t++)
+            value += bcf[k][t] * accu(ZPZ[2*k-t] % power_moT[t]);
+
+    if(with_grad)
+    {
+        dm = ZAZ;
+        for(unsigned int k=0; k<=bcf_K; k++)
+            for(unsigned int t=1; t<=2*k; t++)
+                dm += bcf[k][t] * t / bcf_T * (power_moT[t-1] % ZPZ[2*k-t]);
+        dbeta = bcf_dbeta(power_BoT, power_moT, Za, Zb, adjLin, net.covariates);
+    }
+    return value;
+}
+
+// PL and its gradient for each membership
+inline
+double bcf_eval(bernoulli_covariates_fast & model, SBM & membership, bernoulli_covariates_fast::network & net, bool with_grad, vec & g)
+{
+    mat dm; vec dbeta;
+    double value = bcf_eval(model, net, true, membership.Z, membership.Z, net.adjDZ, with_grad, dm, dbeta);
+    if(with_grad) g = join_cols(vectorise(dm), dbeta);
+    return value;
+}
+
+inline
+double bcf_eval(bernoulli_covariates_fast & model, SBM_sym & membership, bernoulli_covariates_fast::network & net, bool with_grad, vec & g)
+{
+    mat dm; vec dbeta;
+    double value = bcf_eval(model, net, true, membership.Z, membership.Z, net.adjDZ, with_grad, dm, dbeta);
+    if(with_grad)
+    {
+        mat dm2 = 2*dm; // m_ql = m_lq: both terms
+        dm2.diag() = dm.diag();
+        g = .5 * join_cols(vech(dm2), dbeta);
+    }
+    return .5 * value;
+}
+
+inline
+double bcf_eval(bernoulli_covariates_fast & model, LBM & membership, bernoulli_covariates_fast::network & net, bool with_grad, vec & g)
+{
+    mat dm; vec dbeta;
+    double value = bcf_eval(model, net, false, membership.Z1, membership.Z2, net.adjD, with_grad, dm, dbeta);
+    if(with_grad) g = join_cols(vectorise(dm), dbeta);
+    return value;
+}
+
+#define BCF_PL_GRAD(membership_type) \
+template<> inline double PL(bernoulli_covariates_fast & model, membership_type & membership, bernoulli_covariates_fast::network & net) \
+{ vec g; return bcf_eval(model, membership, net, false, g); } \
+template<> inline vec grad(bernoulli_covariates_fast & model, membership_type & membership, bernoulli_covariates_fast::network & net) \
+{ vec g; bcf_eval(model, membership, net, true, g); return g; }
+BCF_PL_GRAD(SBM)
+BCF_PL_GRAD(SBM_sym)
+BCF_PL_GRAD(LBM)
+#undef BCF_PL_GRAD
