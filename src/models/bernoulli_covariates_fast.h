@@ -45,7 +45,7 @@
 const double bcf[500][500] = INIT_bcf;
 
 
-class bernoulli_covariates_fast
+class bernoulli_covariates_fast : public bfgs_model
 {
     public:
 

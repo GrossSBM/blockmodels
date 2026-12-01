@@ -6,7 +6,7 @@
  * any confusion
  */
 
-class poisson_covariates
+class poisson_covariates : public bfgs_model
 {
     public:
 

@@ -6,7 +6,7 @@
  * any confusion
  */
 
-class gaussian_covariates
+class gaussian_covariates : public bfgs_model
 {
     public:
 

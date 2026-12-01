@@ -6,7 +6,7 @@
  * any confusion
  */
 
-class bernoulli_covariates
+class bernoulli_covariates : public bfgs_model
 {
     public:
 
