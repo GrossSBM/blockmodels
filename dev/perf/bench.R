@@ -8,9 +8,10 @@ suppressMessages(library(blockmodels, lib.loc = args[1]))
 ns <- asNamespace("blockmodels")
 scenario <- args[2]
 
-sbm_data <- function(law, n1, n2 = n1, Q = 4, sym = TRUE, density = c(.25, .05)) {
+## misfit: rows and columns in different blocks (an SBM does not fit)
+sbm_data <- function(law, n1, n2 = n1, Q = 4, sym = TRUE, density = c(.25, .05), misfit = FALSE) {
   set.seed(1)
-  z1 <- sample(Q, n1, TRUE); z2 <- if (n2 == n1 && sym) z1 else sample(Q, n2, TRUE)
+  z1 <- sample(Q, n1, TRUE); z2 <- if (n2 == n1 && !misfit) z1 else sample(Q, n2, TRUE)
   P <- matrix(density[2], Q, Q); diag(P) <- density[1]
   M <- switch(law,
     bernoulli = matrix(rbinom(n1 * n2, 1, P[z1, z2]), n1),
@@ -28,6 +29,8 @@ t <- switch(scenario,
   "bernoulli-SBM_sym-2000" = { d <- sbm_data("bernoulli", 2000)
     estimate(do.call(BM_bernoulli, c(list("SBM_sym", d$M), opts))) },
   "bernoulli-SBM-800" = { d <- sbm_data("bernoulli", 800, sym = FALSE)
+    estimate(do.call(BM_bernoulli, c(list("SBM", d$M), opts))) },
+  "bernoulli-SBM-misfit-800" = { d <- sbm_data("bernoulli", 800, sym = FALSE, misfit = TRUE)
     estimate(do.call(BM_bernoulli, c(list("SBM", d$M), opts))) },
   "bernoulli-LBM-600x400" = { d <- sbm_data("bernoulli", 600, 400, sym = FALSE)
     estimate(do.call(BM_bernoulli, c(list("LBM", d$M), opts))) },
