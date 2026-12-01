@@ -241,6 +241,25 @@ class bernoulli_covariates_fast : public bfgs_model
  * This is usefull for SBM. See bernoulli and poisson for example.
  */
 
+// powers 0..2K of B / T (masked, diagonal excluded for SBM) and of m / T
+inline
+void bcf_powers(bernoulli_covariates_fast & model, bernoulli_covariates_fast::network & net, bool sbm,
+                unsigned int Q1, unsigned int Q2, std::vector<mat> & power_BoT, std::vector<mat> & power_moT)
+{
+    power_BoT.resize(2*bcf_K+1);
+    power_moT.resize(2*bcf_K+1);
+    power_BoT[0] = sbm ? net.MonesZ : net.Mones;
+    power_moT[0] = ones<mat>(Q1,Q2);
+    mat BoT = compute_B(model.beta, net.covariates)/bcf_T;
+    power_BoT[1] = (sbm ? fill_diag(BoT,0) : BoT) % power_BoT[0];
+    power_moT[1] = model.m/bcf_T;
+    for(unsigned int t=2;t<=2*bcf_K;t++)
+    {
+        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
+        power_moT[t]=power_moT[t-1] % power_moT[1];
+    }
+}
+
 template<>
 inline
 void e_fixed_step(SBM & membership,
@@ -248,18 +267,8 @@ void e_fixed_step(SBM & membership,
                   bernoulli_covariates_fast::network & net,
                   mat & lZ)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.MonesZ;
-    power_moT[0] = ones<mat>(lZ.n_cols,lZ.n_cols);
-    power_BoT[1] = fill_diag(compute_B(model.beta, net.covariates)/bcf_T,0) % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, true, lZ.n_cols, lZ.n_cols, power_BoT, power_moT);
     
     lZ += net.adjDZ * membership.Z * model.m.t()
         + net.adjDZ.t() * membership.Z * model.m;
@@ -302,18 +311,8 @@ void e_fixed_step(SBM_sym & membership,
                   bernoulli_covariates_fast::network & net,
                   mat & lZ)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.MonesZ;
-    power_moT[0] = ones<mat>(lZ.n_cols,lZ.n_cols);
-    power_BoT[1] = fill_diag(compute_B(model.beta, net.covariates)/bcf_T,0) % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, true, lZ.n_cols, lZ.n_cols, power_BoT, power_moT);
 
 
     lZ += net.adjDZ * membership.Z * model.m;
@@ -354,18 +353,8 @@ void e_fixed_step(LBM & membership,
                   mat & lZ1,
                   mat & lZ2)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.Mones;
-    power_moT[0] = ones<mat>(lZ1.n_cols,lZ2.n_cols);
-    power_BoT[1] = compute_B(model.beta, net.covariates)/bcf_T % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, false, lZ1.n_cols, lZ2.n_cols, power_BoT, power_moT);
 
 
     lZ1 += net.adjD * membership.Z2 * model.m.t();
@@ -479,18 +468,8 @@ double PL(bernoulli_covariates_fast & model,
           SBM & membership,
           bernoulli_covariates_fast::network & net)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.MonesZ;
-    power_moT[0] = ones<mat>(membership.Z.n_cols,membership.Z.n_cols);
-    power_BoT[1] = fill_diag(compute_B(model.beta, net.covariates)/bcf_T,0) % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
 
     std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
     for(unsigned int t=0;t<=2*bcf_K;t++)
@@ -541,18 +520,8 @@ double PL(bernoulli_covariates_fast & model,
           SBM_sym & membership,
           bernoulli_covariates_fast::network & net)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.MonesZ;
-    power_moT[0] = ones<mat>(membership.Z.n_cols,membership.Z.n_cols);
-    power_BoT[1] = fill_diag(compute_B(model.beta, net.covariates)/bcf_T,0) % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
     
     std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
     for(unsigned int t=0;t<=2*bcf_K;t++)
@@ -601,18 +570,8 @@ double PL(bernoulli_covariates_fast & model,
           LBM & membership,
           bernoulli_covariates_fast::network & net)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.Mones;
-    power_moT[0] = ones<mat>(membership.Z1.n_cols,membership.Z2.n_cols);
-    power_BoT[1] = compute_B(model.beta, net.covariates)/bcf_T % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, false, membership.Z1.n_cols, membership.Z2.n_cols, power_BoT, power_moT);
     
     std::vector<mat> Z1_power_BoT_Z2(2*bcf_K+1);
     for(unsigned int t=0;t<=2*bcf_K;t++)
@@ -804,37 +763,43 @@ double maximum_step_in_direction(membership_type & membership,
  * See poisson_covariates for example.
  */
 
+// dbeta_j = accu(mask o X_j) without the n x n mask, as accu(A o Za M Zb') = accu(M o Za' A Zb)
+inline
+vec bcf_dbeta(const std::vector<mat> & power_BoT, const std::vector<mat> & power_moT,
+              const mat & Za, const mat & Zb, const mat & adjD, const cube & X)
+{
+    vec dbeta(X.n_slices);
+    std::vector<mat> W(2*bcf_K);
+    for(unsigned int j=0; j<X.n_slices; j++)
+    {
+        double v = accu(power_moT[0] % (Za.t() * (adjD % X.slice(j)) * Zb));
+        for(unsigned int u=0; u<2*bcf_K; u++)
+            W[u] = Za.t() * (power_BoT[u] % X.slice(j)) * Zb;
+        for(unsigned int k=0; k<=bcf_K; k++)
+            for(unsigned int t=1; t<=2*k; t++)
+                v += bcf[k][t] * t / bcf_T * accu(power_moT[2*k-t] % W[t-1]);
+        dbeta(j) = v;
+    }
+    return dbeta;
+}
+
 template<>
 inline
 vec grad(bernoulli_covariates_fast & model,
          SBM & membership,
          bernoulli_covariates_fast::network & net)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.MonesZ;
-    power_moT[0] = ones<mat>(membership.Z.n_cols,membership.Z.n_cols);
-    power_BoT[1] = fill_diag(compute_B(model.beta, net.covariates)/bcf_T,0) % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
 
     std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
-    std::vector<mat> Z_power_moT_Z(2*bcf_K+1);
 
     for(unsigned int t=0; t<2*bcf_K;t++) // the last is never used
     {
         Z_power_BoT_Z[t]=membership.Z.t() * power_BoT[t] * membership.Z;
-        Z_power_moT_Z[t]=membership.Z * power_moT[t] * membership.Z.t();
     }
 
     mat dm = membership.Z.t() * net.adjDZ * membership.Z;
-
-    mat mask = (membership.Z * power_moT[0] * membership.Z.t() ) % net.adjDZ;
 
     for(unsigned int k=0;k<=bcf_K;k++)
     {
@@ -846,20 +811,10 @@ vec grad(bernoulli_covariates_fast & model,
                  % 
                  (Z_power_BoT_Z[2*k-t])
                 );
-            mask += bcf[k][t] * t / bcf_T *
-                (
-                 power_BoT[t-1] 
-                 % 
-                 (Z_power_moT_Z[2*k-t])
-                );
         }
     }
 
-    vec dbeta(model.beta.n_elem);
-    for(unsigned int k=0;k<dbeta.n_elem;k++)
-    {
-        dbeta(k) = accu( mask % net.covariates.slice(k));
-    }
+    vec dbeta = bcf_dbeta(power_BoT, power_moT, membership.Z, membership.Z, net.adjDZ, net.covariates);
 
     vec out(model.n_parameters);
     vec vdm = reshape(dm,dm.n_elem,1);
@@ -892,31 +847,17 @@ vec grad(bernoulli_covariates_fast & model,
          SBM_sym & membership,
          bernoulli_covariates_fast::network & net)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.MonesZ;
-    power_moT[0] = ones<mat>(membership.Z.n_cols,membership.Z.n_cols);
-    power_BoT[1] = fill_diag(compute_B(model.beta, net.covariates)/bcf_T,0) % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, true, membership.Z.n_cols, membership.Z.n_cols, power_BoT, power_moT);
 
     std::vector<mat> Z_power_BoT_Z(2*bcf_K+1);
-    std::vector<mat> Z_power_moT_Z(2*bcf_K+1);
 
     for(unsigned int t=0; t<2*bcf_K;t++) // the last is never used
     {
         Z_power_BoT_Z[t]=membership.Z.t() * power_BoT[t] * membership.Z;
-        Z_power_moT_Z[t]=membership.Z * power_moT[t] * membership.Z.t();
     }
     
     mat dm = membership.Z.t() * net.adjDZ * membership.Z;
-
-    mat mask = (membership.Z * power_moT[0] * membership.Z.t() ) % net.adjDZ;
 
     for(unsigned int k=0;k<=bcf_K;k++)
     {
@@ -928,20 +869,10 @@ vec grad(bernoulli_covariates_fast & model,
                  % 
                  ( Z_power_BoT_Z[2*k-t] )
                 );
-            mask += bcf[k][t] * t / bcf_T *
-                (
-                 power_BoT[t-1] 
-                 % 
-                 ( Z_power_moT_Z[2*k-t] )
-                );
         }
     }
 
-    vec dbeta(model.beta.n_elem);
-    for(unsigned int k=0;k<dbeta.n_elem;k++)
-    {
-        dbeta(k) = accu( mask % net.covariates.slice(k));
-    }
+    vec dbeta = bcf_dbeta(power_BoT, power_moT, membership.Z, membership.Z, net.adjDZ, net.covariates);
 
     vec out(model.n_parameters);
     mat dm2 = 2*dm; // m_ql = m_lq: both terms
@@ -976,31 +907,17 @@ vec grad(bernoulli_covariates_fast & model,
          LBM & membership,
          bernoulli_covariates_fast::network & net)
 {
-    std::vector<mat> power_BoT(2*bcf_K+1);
-    std::vector<mat> power_moT(2*bcf_K+1);
-
-    power_BoT[0] = net.Mones;
-    power_moT[0] = ones<mat>(membership.Z1.n_cols,membership.Z2.n_cols);
-    power_BoT[1] = compute_B(model.beta, net.covariates)/bcf_T % power_BoT[0];
-    power_moT[1] = model.m/bcf_T;
-    for(unsigned int t=2;t<=2*bcf_K;t++)
-    {
-        power_BoT[t]=power_BoT[t-1] % power_BoT[1];
-        power_moT[t]=power_moT[t-1] % power_moT[1];
-    }
+    std::vector<mat> power_BoT, power_moT;
+    bcf_powers(model, net, false, membership.Z1.n_cols, membership.Z2.n_cols, power_BoT, power_moT);
     
     std::vector<mat> Z1_power_BoT_Z2(2*bcf_K+1);
-    std::vector<mat> Z1_power_moT_Z2(2*bcf_K+1);
 
     for(unsigned int t=0; t<2*bcf_K;t++) // the last is never used
     {
         Z1_power_BoT_Z2[t]=membership.Z1.t() * power_BoT[t] * membership.Z2;
-        Z1_power_moT_Z2[t]=membership.Z1 * power_moT[t] * membership.Z2.t();
     }
 
     mat dm = membership.Z1.t() * net.adjD * membership.Z2;
-
-    mat mask = (membership.Z1 * power_moT[0] * membership.Z2.t() ) % net.adjD;
 
     for(unsigned int k=0;k<=bcf_K;k++)
     {
@@ -1012,20 +929,10 @@ vec grad(bernoulli_covariates_fast & model,
                  % 
                  ( Z1_power_BoT_Z2[2*k-t] )
                 );
-            mask += bcf[k][t] * t / bcf_T *
-                (
-                 power_BoT[t-1] 
-                 % 
-                 ( Z1_power_moT_Z2[2*k-t] )
-                );
         }
     }
 
-    vec dbeta(model.beta.n_elem);
-    for(unsigned int k=0;k<dbeta.n_elem;k++)
-    {
-        dbeta(k) = accu( mask % net.covariates.slice(k));
-    }
+    vec dbeta = bcf_dbeta(power_BoT, power_moT, membership.Z1, membership.Z2, net.adjD, net.covariates);
 
     vec out(model.n_parameters);
     vec vdm = reshape(dm,dm.n_elem,1);
