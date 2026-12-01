@@ -149,7 +149,7 @@ setRefClass("model",
         },
         estimate = function(reinitialization_effort=1)
         {
-            single_threaded_blas() # the workers are the parallelism
+            single_threaded_blas()
             if(!any(last_reinitialization_effort==reinitialization_effort))
             {
                 digest_already_splitted <<- list()

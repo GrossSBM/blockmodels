@@ -203,8 +203,7 @@ setRefClass("scalar_model",
             d <- 1/sqrt(rowSums(W))
             W * outer(d, d) # D W D, D = diag(d)
         },
-        # k leading eigenvectors of the normalized Laplacian ("eigen", "eigen1" for the rows of
-        # an LBM, "eigen2" for its columns), computed again with more vectors when needed
+        # k leading eigenvectors of the Laplacian (eigen1, eigen2: rows, columns of an LBM)
         spectral_vectors = function(which, k)
         {
             V <- precomputed[[which]]

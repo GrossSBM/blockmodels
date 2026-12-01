@@ -24,8 +24,7 @@ blockmodelskmeans <- function(coordinates,k)
 
 }
 
-# k leading eigenvectors (largest eigenvalues, decreasing) of the symmetric matrix L: eigen()
-# below n = 2000 (loading RSpectra costs ~85 MB and 0.5 s), RSpectra otherwise
+# k leading eigenvectors of the symmetric matrix L (RSpectra from n = 2000)
 leading_eigenvectors <- function(L, k)
 {
     n <- nrow(L)

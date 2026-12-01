@@ -27,16 +27,9 @@ struct result
     }
 };
 
-// memberships as a vector, and back (projected on the simplex as in the E step)
+// memberships as a vector, and back
 inline vec membership_state(const SBM & m) { return vectorise(m.Z); }
 inline vec membership_state(const LBM & m) { return join_cols(vectorise(m.Z1), vectorise(m.Z2)); }
-
-inline void project_rows(mat & Z)
-{
-    double tol = TOL_P/Z.n_rows;
-    boundaries(Z, tol, 1-tol);
-    Z /= repmat( sum(Z,1), 1, Z.n_cols );
-}
 
 inline void set_membership_state(SBM & m, const vec & s)
 {

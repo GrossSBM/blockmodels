@@ -68,16 +68,14 @@ static inline double row_distance(const mat & X, unsigned int i, unsigned int j)
     return std::sqrt(dev);
 }
 
-// k seeds: the two farthest rows, then the row farthest from the seeds already chosen.
-// Same choices (and ties) as which(D == max(D), arr.ind = TRUE)[1, ] and which.max() on the
-// distance matrix D, without storing it. 1-based indices.
+// k farthest-point seeds (same ties as the former R code on dist()), 1-based
 SEXP farthest_points(SEXP sexp_coordinates, SEXP sexp_k)
 {
     mat X = Rcpp::as<mat>(sexp_coordinates);
     unsigned int k = Rcpp::as<unsigned int>(sexp_k);
     unsigned int n = X.n_rows;
 
-    // first maximum in column-major order of D: smallest column, then smallest row
+    // first maximum in column-major order
     double dmax = -1;
     unsigned int best_row = 0, best_col = 0;
     for(unsigned int j = 0; j < n; j++)

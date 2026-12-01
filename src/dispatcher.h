@@ -50,10 +50,9 @@ using namespace arma;
     X(poisson_covariates) \
     X(gaussian_covariates)
 
-// network built once on the R side, shared by the EM runs (and the forked workers)
+// network built once, shared by the EM runs and the forked workers (external pointer)
 struct network_holder_base
 {
-    std::string model_name;
     virtual ~network_holder_base() {}
 };
 
@@ -61,35 +60,24 @@ template<class network_type>
 struct network_holder : public network_holder_base
 {
     network_type net;
-    network_holder(const std::string & name, Rcpp::List & network_from_R) : net(network_from_R)
-    {
-        model_name = name;
-    }
+    network_holder(Rcpp::List & network_from_R) : net(network_from_R) {}
 };
 
 template<class membership_type, class model_type, class network_type, bool real_EM>
-Rcpp::List estim(membership_type & membership_init,
-                 const std::string & model_name,
-                 SEXP network_from_R)
+Rcpp::List estim(membership_type & membership_init, SEXP network_from_R)
 {
     if(TYPEOF(network_from_R) == EXTPTRSXP)
     {
         Rcpp::XPtr<network_holder_base> holder(network_from_R);
         network_holder<network_type> * typed = dynamic_cast<network_holder<network_type> *>(holder.get());
-        if(typed == NULL || holder->model_name != model_name)
+        if(typed == NULL)
             Rcpp::stop("The network was built for another model.");
-        result<membership_type, model_type> res =
-            em<membership_type, model_type, network_type, real_EM>( membership_init, typed->net );
-        return res.export_to_R();
+        return em<membership_type, model_type, network_type, real_EM>(membership_init, typed->net).export_to_R();
     }
 
     Rcpp::List network_list(network_from_R);
     network_type net(network_list);
-
-    result<membership_type, model_type> res =
-        em<membership_type, model_type, network_type, real_EM>( membership_init, net );
-
-    return res.export_to_R();
+    return em<membership_type, model_type, network_type, real_EM>(membership_init, net).export_to_R();
 }
 
 template<class membership_type, bool real_EM>
@@ -99,7 +87,7 @@ Rcpp::List dispatcher_model(membership_type & membership_init,
 {
     #define BM_DISPATCH_MODEL(m) \
     if(model_name == #m) \
-        return estim<membership_type, m, m::network, real_EM>(membership_init, model_name, network_from_R);
+        return estim<membership_type, m, m::network, real_EM>(membership_init, network_from_R);
     BM_MODELS(BM_DISPATCH_MODEL)
     #undef BM_DISPATCH_MODEL
 

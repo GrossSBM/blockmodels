@@ -46,9 +46,9 @@ double PL(model_type & model, LBM & membership, network_type & net)
 
     for(unsigned int i=0; i<membership.Z1.n_rows; i++)
         for(unsigned int j=0; j<membership.Z2.n_rows; j++)
-                for(unsigned int q=0; q<membership.Z1.n_cols; q++)
-                    for(unsigned int l=0; l<membership.Z2.n_cols; l++)
-                        S += logf(model,net,i,j,q,l) * membership.Z1(i,q) * membership.Z2(j,l);
+            for(unsigned int q=0; q<membership.Z1.n_cols; q++)
+                for(unsigned int l=0; l<membership.Z2.n_cols; l++)
+                    S += logf(model,net,i,j,q,l) * membership.Z1(i,q) * membership.Z2(j,l);
     return S;
 }
 
@@ -89,9 +89,9 @@ vec grad(model_type & model, LBM & membership, network_type & net)
 
     for(unsigned int i=0; i<membership.Z1.n_rows; i++)
         for(unsigned int j=0; j<membership.Z2.n_rows; j++)
-                for(unsigned int q=0; q<membership.Z1.n_cols; q++)
-                    for(unsigned int l=0; l<membership.Z2.n_cols; l++)
-                        G += grad_logf(model,net,i,j,q,l) * membership.Z1(i,q) * membership.Z2(j,l);
+            for(unsigned int q=0; q<membership.Z1.n_cols; q++)
+                for(unsigned int l=0; l<membership.Z2.n_cols; l++)
+                    G += grad_logf(model,net,i,j,q,l) * membership.Z1(i,q) * membership.Z2(j,l);
     return G;
 }
 

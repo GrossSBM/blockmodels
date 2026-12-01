@@ -37,7 +37,7 @@ SEXP make_network(SEXP sexp_model_name, SEXP sexp_network_from_R)
 
     #define BM_MAKE_NETWORK(m) \
     if(model_name == #m) \
-        return Rcpp::XPtr<network_holder_base>(new network_holder<m::network>(model_name, network_from_R), true);
+        return Rcpp::XPtr<network_holder_base>(new network_holder<m::network>(network_from_R), true);
     BM_MODELS(BM_MAKE_NETWORK)
     #undef BM_MAKE_NETWORK
 

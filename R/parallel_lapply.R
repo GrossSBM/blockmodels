@@ -83,14 +83,13 @@ parallel_lapply <- function(X,FUN,...,mc.cores,mc.set.seed=FALSE,mc.silent=TRUE,
     return(res)
 }
 
-# at most 8 workers by default: each one allocates its own n x Q products and temporaries
+# at most 8 workers by default
 default_ncores <- function()
 {
     max(1L, min(parallel::detectCores(), 8L, na.rm = TRUE))
 }
 
-# one BLAS thread until the calling function returns (if RhpcBLASctl is installed): the
-# products are thin (n x n by n x Q) and the forked workers would oversubscribe the cores
+# one BLAS thread until the calling function returns (if RhpcBLASctl is installed)
 single_threaded_blas <- function(envir = parent.frame())
 {
     if(requireNamespace("RhpcBLASctl", quietly = TRUE))

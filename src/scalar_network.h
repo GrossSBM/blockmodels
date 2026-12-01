@@ -1,5 +1,4 @@
-// Scalar network: adjacency (NA set to 0), sparse when its density is below SPARSE_DENSITY,
-// and the observation mask only when there are NA
+// Scalar network: adjacency (NA set to 0, sparse below SPARSE_DENSITY), mask only if NA
 struct scalar_network
 {
     bool sparse;
@@ -13,9 +12,8 @@ struct scalar_network
     double nb_obs;   // observed entries
     double nb_obsZD; // observed entries off the diagonal
 
-    double sum_square;        // sum of A^2
-    double sum_log_fact;      // sum of log(A!), if with_log_fact
-    double sum_log_fact_diag; // the same on the diagonal
+    double sum_square, sum_squareZD;     // sum of A^2 (ZD: off the diagonal)
+    double sum_log_fact, sum_log_factZD; // sum of log(A!), if with_log_fact
 
     scalar_network(SEXP adjacency, bool with_log_fact = false)
     {
@@ -25,20 +23,25 @@ struct scalar_network
         const double * x = A.begin();
 
         uword n_missing = 0, n_nonzero = 0;
-        sum_square = sum_log_fact = sum_log_fact_diag = 0;
+        double square_diag = 0, log_fact_diag = 0;
+        sum_square = sum_log_fact = 0;
         for(uword e = 0; e < N; e++)
         {
             if(!std::isfinite(x[e])) { n_missing++; continue; }
             if(x[e] == 0) continue;
             n_nonzero++;
+            bool diag = e % n_rows == e / n_rows;
             sum_square += x[e] * x[e];
+            if(diag) square_diag += x[e] * x[e];
             if(!with_log_fact) continue;
             double v = 0;
             for(unsigned int k = 2; k <= x[e]; k++)
                 v += log(static_cast<double>(k));
             sum_log_fact += v;
-            if(e % n_rows == e / n_rows) sum_log_fact_diag += v;
+            if(diag) log_fact_diag += v;
         }
+        sum_squareZD = sum_square - square_diag;
+        sum_log_factZD = sum_log_fact - log_fact_diag;
         has_na = n_missing > 0;
         if(n_missing == N)
             Rcpp::stop("No valid edges in adjacency matrix. They are all NAs.");
@@ -85,48 +88,32 @@ struct scalar_network
         return Z.each_col() % d;
     }
 
-    // A Z, A' Z (zd: diagonal of A excluded)
-    mat AZ(const mat & Z, bool zd) const
+    // A Z, or A' Z if t (zd: diagonal excluded)
+    mat AZ(const mat & Z, bool zd, bool t) const
     {
-        mat out = sparse ? mat(adj_sp * Z) : mat(adj * Z);
-        if(zd) out -= scale_rows(adj_diag, Z);
-        return out;
-    }
-    mat AtZ(const mat & Z, bool zd) const
-    {
-        mat out = sparse ? mat((Z.t() * adj_sp).t()) : mat(adj.t() * Z);
+        mat out;
+        if(sparse) out = t ? mat((Z.t() * adj_sp).t()) : mat(adj_sp * Z);
+        else out = t ? mat(adj.t() * Z) : mat(adj * Z);
         if(zd) out -= scale_rows(adj_diag, Z);
         return out;
     }
 
-    // M Z, M' Z, M the observation mask (zd: diagonal excluded)
-    mat MZ(const mat & Z, bool zd, unsigned int n_rows) const
+    // M Z, or M' Z if t, M the observation mask (zd: diagonal excluded)
+    mat MZ(const mat & Z, bool zd, bool t) const
     {
-        if(has_na)
+        if(!has_na)
         {
-            mat out = mask * Z;
-            if(zd) out -= scale_rows(mask_diag, Z);
+            mat out = repmat(sum(Z, 0), t ? n_cols() : n_rows(), 1);
+            if(zd) out -= Z;
             return out;
         }
-        mat out = repmat(sum(Z, 0), n_rows, 1);
-        if(zd) out -= Z;
-        return out;
-    }
-    mat MtZ(const mat & Z, bool zd, unsigned int n_rows) const
-    {
-        if(has_na)
-        {
-            mat out = mask.t() * Z;
-            if(zd) out -= scale_rows(mask_diag, Z);
-            return out;
-        }
-        mat out = repmat(sum(Z, 0), n_rows, 1);
-        if(zd) out -= Z;
+        mat out = t ? mat(mask.t() * Z) : mat(mask * Z);
+        if(zd) out -= scale_rows(mask_diag, Z);
         return out;
     }
 };
 
-// A Zc, M Zc, A' Zr, M' Zr, recomputed only when the memberships change (M step, next E step)
+// A Zc, M Zc, A' Zr, M' Zr, recomputed only when the memberships change
 struct scalar_products
 {
     mat Zr, Zc;
@@ -144,12 +131,12 @@ struct scalar_products
         Zr = Z_rows;
         Zc = Z_cols;
         transposed = with_transposed;
-        AZ = net.AZ(Zc, zd);
-        MZ = net.MZ(Zc, zd, net.n_rows());
+        AZ = net.AZ(Zc, zd, false);
+        MZ = net.MZ(Zc, zd, false);
         if(with_transposed)
         {
-            AtZ = net.AtZ(Zr, zd);
-            MtZ = net.MtZ(Zr, zd, net.n_cols());
+            AtZ = net.AZ(Zr, zd, true);
+            MtZ = net.MZ(Zr, zd, true);
         }
     }
 

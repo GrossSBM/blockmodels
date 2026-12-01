@@ -12,6 +12,14 @@ void boundaries(T & obj, double b1, double b2)
     }
 }
 
+// rows of posterior probabilities: bounded away from 0 and 1, summing to 1
+inline void project_rows(mat & Z)
+{
+    double tol = TOL_P/Z.n_rows;
+    boundaries(Z, tol, 1-tol);
+    Z /= repmat( sum(Z,1), 1, Z.n_cols );
+}
+
 inline
 mat fill_diag(mat the_mat, double value)
 {

@@ -6,15 +6,7 @@ class poisson
     class network : public scalar_network
     {
         public:
-        // precalculated value for liklihood
-        double accu_log_fact_XZD;
-        double accu_log_fact_X;
-
-        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]), true)
-        {
-            accu_log_fact_X = sum_log_fact;
-            accu_log_fact_XZD = sum_log_fact - sum_log_fact_diag;
-        }
+        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]), true) {}
     };
 
     /* parameters */
@@ -106,7 +98,7 @@ inline
 double m_step(SBM & membership, poisson & model, poisson::network & net)
 {
     model.prod.update_sbm(net, membership.Z);
-    return poisson_m_step(membership.Z, model, net.accu_log_fact_XZD);
+    return poisson_m_step(membership.Z, model, net.sum_log_factZD);
 }
 
 template<>
@@ -114,7 +106,7 @@ inline
 double m_step(SBM_sym & membership, poisson & model, poisson::network & net)
 {
     model.prod.update_sym(net, membership.Z);
-    return poisson_m_step(membership.Z, model, net.accu_log_fact_XZD)/2;
+    return poisson_m_step(membership.Z, model, net.sum_log_factZD)/2;
 }
 
 template<>
@@ -122,5 +114,5 @@ inline
 double m_step(LBM & membership, poisson & model, poisson::network & net)
 {
     model.prod.update_lbm(net, membership.Z1, membership.Z2);
-    return poisson_m_step(membership.Z1, model, net.accu_log_fact_X);
+    return poisson_m_step(membership.Z1, model, net.sum_log_fact);
 }

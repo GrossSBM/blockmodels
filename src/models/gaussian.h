@@ -13,15 +13,7 @@ class gaussian
     class network : public scalar_network
     {
         public:
-        // precomputed values for the likelihood
-        double accu_adj_square;
-        double accu_adjZD_square;
-
-        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]))
-        {
-            accu_adj_square = sum_square;
-            accu_adjZD_square = accu_adj_square - accu( adj_diag % adj_diag );
-        }
+        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"])) {}
     };
 
     // parameters
@@ -256,7 +248,7 @@ double m_step(SBM & membership,
               gaussian::network & net)
 {
     model.prod.update_sbm(net, membership.Z);
-    return gaussian_m_step(membership.Z, model, net.nb_obsZD, net.accu_adjZD_square);
+    return gaussian_m_step(membership.Z, model, net.nb_obsZD, net.sum_squareZD);
 }
 
 
@@ -281,7 +273,7 @@ double m_step(SBM_sym & membership,
               gaussian::network & net)
 {
     model.prod.update_sym(net, membership.Z);
-    return gaussian_m_step(membership.Z, model, net.nb_obsZD, net.accu_adjZD_square)/2;
+    return gaussian_m_step(membership.Z, model, net.nb_obsZD, net.sum_squareZD)/2;
 }
 
 
@@ -306,7 +298,7 @@ double m_step(LBM & membership,
               gaussian::network & net)
 {
     model.prod.update_lbm(net, membership.Z1, membership.Z2);
-    return gaussian_m_step(membership.Z1, model, net.nb_obs, net.accu_adj_square);
+    return gaussian_m_step(membership.Z1, model, net.nb_obs, net.sum_square);
 }
 
 
