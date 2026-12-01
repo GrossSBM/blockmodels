@@ -1,7 +1,10 @@
-// Scalar network: adjacency (NA set to 0), and the observation mask only when there are NA
+// Scalar network: adjacency (NA set to 0), sparse when its density is below SPARSE_DENSITY,
+// and the observation mask only when there are NA
 struct scalar_network
 {
-    mat adj;
+    bool sparse;
+    mat adj;         // when !sparse
+    sp_mat adj_sp;   // when sparse
     vec adj_diag;
     bool has_na;
     mat mask;        // only when has_na
@@ -10,25 +13,71 @@ struct scalar_network
     double nb_obs;   // observed entries
     double nb_obsZD; // observed entries off the diagonal
 
-    scalar_network(SEXP adjacency)
+    double sum_square;        // sum of A^2
+    double sum_log_fact;      // sum of log(A!), if with_log_fact
+    double sum_log_fact_diag; // the same on the diagonal
+
+    scalar_network(SEXP adjacency, bool with_log_fact = false)
     {
         Rcpp::NumericMatrix A(adjacency);
-        adj = mat(A.begin(), A.nrow(), A.ncol());
-        uvec missing = find_nonfinite(adj);
-        has_na = missing.n_elem > 0;
+        unsigned int n_rows = A.nrow(), n_cols = A.ncol();
+        uword N = (uword) n_rows * n_cols;
+        const double * x = A.begin();
+
+        uword n_missing = 0, n_nonzero = 0;
+        sum_square = sum_log_fact = sum_log_fact_diag = 0;
+        for(uword e = 0; e < N; e++)
+        {
+            if(!std::isfinite(x[e])) { n_missing++; continue; }
+            if(x[e] == 0) continue;
+            n_nonzero++;
+            sum_square += x[e] * x[e];
+            if(!with_log_fact) continue;
+            double v = 0;
+            for(unsigned int k = 2; k <= x[e]; k++)
+                v += log(static_cast<double>(k));
+            sum_log_fact += v;
+            if(e % n_rows == e / n_rows) sum_log_fact_diag += v;
+        }
+        has_na = n_missing > 0;
+        if(n_missing == N)
+            Rcpp::stop("No valid edges in adjacency matrix. They are all NAs.");
+
+        sparse = n_nonzero < SPARSE_DENSITY * N;
+        if(sparse)
+        {
+            umat locations(2, n_nonzero);
+            vec values(n_nonzero);
+            uword p = 0;
+            for(uword e = 0; e < N; e++)
+                if(std::isfinite(x[e]) && x[e] != 0)
+                {
+                    locations(0, p) = e % n_rows;
+                    locations(1, p) = e / n_rows;
+                    values(p++) = x[e];
+                }
+            adj_sp = sp_mat(locations, values, n_rows, n_cols);
+            adj_diag = vec(adj_sp.diag());
+        }
+        else
+        {
+            adj = mat(x, n_rows, n_cols);
+            adj.elem(find_nonfinite(adj)).zeros();
+            adj_diag = adj.diag();
+        }
         if(has_na)
         {
-            if(missing.n_elem == adj.n_elem)
-                Rcpp::stop("No valid edges in adjacency matrix. They are all NAs.");
-            adj.elem(missing).zeros();
-            mask.ones(adj.n_rows, adj.n_cols);
-            mask.elem(missing).zeros();
+            mask.ones(n_rows, n_cols);
+            for(uword e = 0; e < N; e++)
+                if(!std::isfinite(x[e])) mask(e) = 0;
             mask_diag = mask.diag();
         }
-        adj_diag = adj.diag();
-        nb_obs = has_na ? accu(mask) : adj.n_elem;
+        nb_obs = has_na ? accu(mask) : N;
         nb_obsZD = nb_obs - (has_na ? accu(mask_diag) : adj_diag.n_elem);
     }
+
+    unsigned int n_rows() const { return sparse ? adj_sp.n_rows : adj.n_rows; }
+    unsigned int n_cols() const { return sparse ? adj_sp.n_cols : adj.n_cols; }
 
     // rows of Z scaled by d
     static mat scale_rows(const vec & d, const mat & Z)
@@ -39,13 +88,13 @@ struct scalar_network
     // A Z, A' Z (zd: diagonal of A excluded)
     mat AZ(const mat & Z, bool zd) const
     {
-        mat out = adj * Z;
+        mat out = sparse ? mat(adj_sp * Z) : mat(adj * Z);
         if(zd) out -= scale_rows(adj_diag, Z);
         return out;
     }
     mat AtZ(const mat & Z, bool zd) const
     {
-        mat out = adj.t() * Z;
+        mat out = sparse ? mat((Z.t() * adj_sp).t()) : mat(adj.t() * Z);
         if(zd) out -= scale_rows(adj_diag, Z);
         return out;
     }
@@ -96,11 +145,11 @@ struct scalar_products
         Zc = Z_cols;
         transposed = with_transposed;
         AZ = net.AZ(Zc, zd);
-        MZ = net.MZ(Zc, zd, net.adj.n_rows);
+        MZ = net.MZ(Zc, zd, net.n_rows());
         if(with_transposed)
         {
             AtZ = net.AtZ(Zr, zd);
-            MtZ = net.MtZ(Zr, zd, net.adj.n_cols);
+            MtZ = net.MtZ(Zr, zd, net.n_cols());
         }
     }
 

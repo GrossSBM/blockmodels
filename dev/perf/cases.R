@@ -22,14 +22,15 @@ add_na <- function(M, rate = .1, sym = FALSE) {
 }
 
 ## a scalar network for the three emission laws
-scalar_network <- function(law, membership, n1, n2, Q, na = FALSE) {
+## scale < 1: sparser network (bernoulli, poisson)
+scalar_network <- function(law, membership, n1, n2, Q, na = FALSE, scale = 1) {
   z1 <- make_blocks(n1, Q); z2 <- if (membership == "LBM") make_blocks(n2, Q) else z1
   m <- length(z1) * length(z2)
   M <- switch(law,
     bernoulli = { P <- matrix(.1, Q, Q); diag(P) <- .5; P[1, 2] <- .3
-                  matrix(rbinom(m, 1, P[z1, z2]), length(z1)) },
+                  matrix(rbinom(m, 1, scale * P[z1, z2]), length(z1)) },
     poisson   = { L <- matrix(1, Q, Q); diag(L) <- 4; L[1, 2] <- 2
-                  matrix(rpois(m, L[z1, z2]), length(z1)) },
+                  matrix(rpois(m, scale * L[z1, z2]), length(z1)) },
     gaussian  = { Mu <- matrix(0, Q, Q); diag(Mu) <- 2; Mu[1, 2] <- 1
                   matrix(rnorm(m, Mu[z1, z2], 1), length(z1)) })
   if (membership == "SBM_sym") M <- symmetrize(M)
@@ -115,6 +116,21 @@ for (model in c("bernoulli_multiplex", "gaussian_multivariate", "gaussian_multiv
         d1 <- scalar_network(law, membership, 60, 50, Q)
         d2 <- scalar_network(law, membership, 60, 50, Q)
         new_case(name, get(paste0("BM_", model)), membership, list(d1$M, d2$M), d1$z1, d1$z2)
+      }
+    })
+  }
+}
+
+## sparse networks (adjacency stored as a sparse matrix in the C++), appended to keep the seeds
+for (law in c("bernoulli", "poisson")) {
+  ctor <- get(paste0("BM_", law))
+  for (membership in c("SBM", "SBM_sym", "LBM")) for (na in c(FALSE, TRUE)) {
+    name <- paste(law, membership, if (na) "sparse_NA" else "sparse", sep = "/")
+    cases[[name]] <- local({
+      law <- law; membership <- membership; na <- na; ctor <- ctor
+      function() {
+        d <- scalar_network(law, membership, 200, 150, Q, na, scale = if (law == "bernoulli") .25 else .04)
+        new_case(name, ctor, membership, d$M, d$z1, d$z2)
       }
     })
   }

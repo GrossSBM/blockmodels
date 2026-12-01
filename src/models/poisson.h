@@ -10,9 +10,10 @@ class poisson
         double accu_log_fact_XZD;
         double accu_log_fact_X;
 
-        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]))
+        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]), true)
         {
-            accu_log_fact(adj,accu_log_fact_X,accu_log_fact_XZD);
+            accu_log_fact_X = sum_log_fact;
+            accu_log_fact_XZD = sum_log_fact - sum_log_fact_diag;
         }
     };
 

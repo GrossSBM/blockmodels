@@ -44,6 +44,11 @@ t <- switch(scenario,
   "bernoulli_covariates_fast-SBM_sym-300" = { d <- sbm_data("bernoulli", 300)
     set.seed(2); X <- matrix(rnorm(300^2), 300); X[lower.tri(X)] <- t(X)[lower.tri(X)]
     estimate(do.call(BM_bernoulli_covariates_fast, c(list("SBM_sym", d$M, list(X)), opts))) },
+  "bernoulli-SBM_sym-sparse-2000" = { d <- sbm_data("bernoulli", 2000, density = c(.05, .01))
+    estimate(do.call(BM_bernoulli, c(list("SBM_sym", d$M), opts))) },
+  "one-EM-bernoulli-SBM_sym-sparse-4000" = { d <- sbm_data("bernoulli", 4000, density = c(.05, .01))
+    Z <- diag(4)[d$z1, ]
+    system.time(ns$dispatcher("SBM_sym", list(Z = Z), "bernoulli", list(adjacency = d$M), TRUE))[["elapsed"]] },
   "one-EM-bernoulli-SBM_sym-4000" = { d <- sbm_data("bernoulli", 4000)
     Z <- diag(4)[d$z1, ]
     system.time(ns$dispatcher("SBM_sym", list(Z = Z), "bernoulli", list(adjacency = d$M), TRUE))[["elapsed"]] },

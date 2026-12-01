@@ -19,7 +19,7 @@ class gaussian
 
         network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]))
         {
-            accu_adj_square = accu( adj % adj );
+            accu_adj_square = sum_square;
             accu_adjZD_square = accu_adj_square - accu( adj_diag % adj_diag );
         }
     };
