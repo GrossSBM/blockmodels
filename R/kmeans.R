@@ -24,3 +24,17 @@ blockmodelskmeans <- function(coordinates,k)
 
 }
 
+# k leading eigenvectors (largest eigenvalues, decreasing) of the symmetric matrix L: all of
+# them with eigen() for small matrices, the first ones only (RSpectra) otherwise
+leading_eigenvectors <- function(L, k)
+{
+    n <- nrow(L)
+    k <- min(k, n)
+    if(n < 200 || k > n / 5)
+    {
+        return(eigen(L, symmetric = TRUE)$vectors[, seq_len(k), drop = FALSE])
+    }
+    e <- RSpectra::eigs_sym(L, k, which = "LA")
+    e$vectors[, order(e$values, decreasing = TRUE), drop = FALSE]
+}
+

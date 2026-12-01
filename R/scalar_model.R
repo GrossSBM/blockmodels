@@ -178,61 +178,43 @@ setRefClass("scalar_model",
         },
         precompute = function()
         {
+            if(length(precomputed)>0 || length(ICL)==0)
+            {
+                return()
+            }
+            say(1, "Computation of eigen decomposition used for initalizations")
             if(membership_name == "SBM" || membership_name == "SBM_sym")
             {
-                if(length(precomputed)>0)
-                {
-                    return()
-                }
-                else
-                {
-                    if(length(ICL)!=0)
-                    {
-                        say(1, "Computation of eigen decomposition used for initalizations")
-                        
-                        error <- .self$residual(1)
-                        W<- tcrossprod(error)
-                        W<-1/(1+exp(-W/sd(W)))
-                        d<- 1/sqrt(rowSums(W))
-                        L<- W * outer(d, d) # D W D, D = diag(d)
-
-                        precomputed$eigen <<- eigen(L, symmetric=TRUE)
-                    }
-                }
+                .self$spectral_vectors("eigen", 10)
             }
             if(membership_name == "LBM")
             {
-                if(length(precomputed)>0)
-                {
-                    return()
-                }
-                else
-                {
-                    if(length(ICL)!=0)
-                    {
-                        say(1, "Computation of eigen decomposition used for initalizations")
-                        error <- .self$residual(2)
-                        
-                        say(2,"for rows")
-                        
-                        W1<- tcrossprod(error)
-                        W1<-1/(1+exp(-W1/sd(W1)))
-                        d1<- 1/sqrt(rowSums(W1))
-                        L1<- W1 * outer(d1, d1)
-
-                        precomputed$eigen1 <<- eigen(L1, symmetric=TRUE)
-                        
-                        say(2,"for cols")
-                        
-                        W2<- crossprod(error)
-                        W2<-1/(1+exp(-W2/sd(W2)))
-                        d2<- 1/sqrt(rowSums(W2))
-                        L2<- W2 * outer(d2, d2)
-
-                        precomputed$eigen2 <<- eigen(L2, symmetric=TRUE)
-                    }
-                }
+                say(2,"for rows")
+                .self$spectral_vectors("eigen1", 10)
+                say(2,"for cols")
+                .self$spectral_vectors("eigen2", 10)
             }
+        },
+        spectral_laplacian = function(which)
+        {
+            error <- .self$residual(if(membership_name == "LBM") 2 else 1)
+            W <- if(which == "eigen2") crossprod(error) else tcrossprod(error)
+            W <- 1/(1+exp(-W/sd(W)))
+            d <- 1/sqrt(rowSums(W))
+            W * outer(d, d) # D W D, D = diag(d)
+        },
+        # k leading eigenvectors of the normalized Laplacian ("eigen", "eigen1" for the rows of
+        # an LBM, "eigen2" for its columns), computed again with more vectors when needed
+        spectral_vectors = function(which, k)
+        {
+            V <- precomputed[[which]]
+            if(is.null(V) || ncol(V) < k)
+            {
+                L <- .self$spectral_laplacian(which)
+                k_new <- min(nrow(L), max(k, 10, 2 * NCOL(V)))
+                precomputed[[which]] <<- leading_eigenvectors(L, k_new)
+            }
+            precomputed[[which]][, seq_len(k), drop = FALSE]
         },
         provide_init = function(Q)
         {
@@ -243,7 +225,7 @@ setRefClass("scalar_model",
                     list(
                         getRefClass(membership_name)(
                             classif=blockmodelskmeans(
-                                as.matrix(precomputed$eigen$vectors[,1:Q]),
+                                as.matrix(.self$spectral_vectors("eigen", Q)),
                                 Q
                             ),
                             nodes_covar = .self$nodes_covariates[["node"]]
@@ -285,8 +267,8 @@ setRefClass("scalar_model",
                         {
                             result[[Q1]] <- getRefClass(membership_name)(
                                 classif=list(
-                                    blockmodelskmeans(as.matrix(precomputed$eigen1$vectors[,1:Q1]),Q1),
-                                    blockmodelskmeans(as.matrix(precomputed$eigen2$vectors[,1:Q2]),Q2)
+                                    blockmodelskmeans(as.matrix(.self$spectral_vectors("eigen1", Q1)),Q1),
+                                    blockmodelskmeans(as.matrix(.self$spectral_vectors("eigen2", Q2)),Q2)
                                 ),
                                 row_covar = .self$nodes_covariates[["row"]],
                                 col_covar = .self$nodes_covariates[["col"]]

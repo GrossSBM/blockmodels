@@ -15,7 +15,8 @@ Imports:
     Rcpp,
     parallel, 
     methods, 
-    digest
+    digest,
+    RSpectra
 Suggests:
     RhpcBLASctl,
     testthat (>= 3.0.0)
