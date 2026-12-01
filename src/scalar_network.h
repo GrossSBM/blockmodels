@@ -15,7 +15,7 @@ struct scalar_network
     double sum_square, sum_squareZD;     // sum of A^2 (ZD: off the diagonal)
     double sum_log_fact, sum_log_factZD; // sum of log(A!), if with_log_fact
 
-    scalar_network(SEXP adjacency, bool with_log_fact = false)
+    scalar_network(SEXP adjacency, bool with_log_fact = false, bool allow_sparse = true)
     {
         Rcpp::NumericMatrix A(adjacency);
         unsigned int n_rows = A.nrow(), n_cols = A.ncol();
@@ -46,7 +46,7 @@ struct scalar_network
         if(n_missing == N)
             Rcpp::stop("No valid edges in adjacency matrix. They are all NAs.");
 
-        sparse = n_nonzero < SPARSE_DENSITY * N;
+        sparse = allow_sparse && n_nonzero < SPARSE_DENSITY * N;
         if(sparse)
         {
             umat locations(2, n_nonzero);
@@ -110,6 +110,19 @@ struct scalar_network
         mat out = t ? mat(mask.t() * Z) : mat(mask * Z);
         if(zd) out -= scale_rows(mask_diag, Z);
         return out;
+    }
+
+    // Za' M Zb (zd: diagonal excluded)
+    mat ZtMZ(const mat & Za, const mat & Zb, bool zd) const
+    {
+        return Za.t() * MZ(Zb, zd, false);
+    }
+
+    // X o M, diagonal set to 0 if zd
+    void mask_out(mat & X, bool zd) const
+    {
+        if(has_na) X %= mask;
+        if(zd) X.diag().zeros();
     }
 };
 
