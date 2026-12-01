@@ -116,17 +116,7 @@ setRefClass("LBM",
             )
         },
         ICL_penalty = function() {
-            if (length(B) > 0) {
-                p <- nrow(B)
-            } else {
-                p <- 1
-            }
-            if (length(G) > 0) {
-                q <- nrow(G)
-            } else {
-                q <- 1
-            }
-            p * (dim(Z1)[2] - 1) * log(dim(Z1)[1]) + q * (dim(Z2)[2] - 1) * log(dim(Z2)[1])
+            membership_penalty(Z1, B) + membership_penalty(Z2, G)
         },
         merges = function(merge1, merge2) {
             result <- list()
@@ -140,7 +130,7 @@ setRefClass("LBM",
                     {
                         Zn <- as.matrix(Z1[, -k2])
                         Zn[, k1] <- Z1[, k1] + Z1[, k2]
-                        result <- c(result, list(getRefClass("LBM")(from_cc = list(Z1 = Zn, Z2 = Z2, row_covariates = row_covariates, col_covariates = col_covariates), row_covar = row_covariates, col_covar = col_covariates)))
+                        result <- c(result, list(new_membership("LBM", from_cc = list(Z1 = Zn, Z2 = Z2, row_covariates = row_covariates, col_covariates = col_covariates), row_covar = row_covariates, col_covar = col_covariates)))
                     }
                 }
             }
@@ -152,7 +142,7 @@ setRefClass("LBM",
                     {
                         Zn <- as.matrix(Z2[, -k2])
                         Zn[, k1] <- Z2[, k1] + Z2[, k2]
-                        result <- c(result, list(getRefClass("LBM")(from_cc = list(Z1 = Z1, Z2 = Zn, row_covariates = row_covariates, col_covariates = col_covariates), row_covar = row_covariates, col_covar = col_covariates)))
+                        result <- c(result, list(new_membership("LBM", from_cc = list(Z1 = Z1, Z2 = Zn, row_covariates = row_covariates, col_covariates = col_covariates), row_covar = row_covariates, col_covar = col_covariates)))
                     }
                 }
             }

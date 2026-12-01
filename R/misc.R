@@ -34,6 +34,37 @@ matrixplot <- function(x,colorbar=FALSE,xlab="",ylab="",title=NULL,rowlabels=NUL
     axis(LEFT<-2, at=1:nrow(x),labels=rowlabels[inds])
 }   
 
+# membership object; class generators cached (getRefClass is slow)
+membership_generators <- new.env(parent = emptyenv())
+new_membership <- function(name, ...)
+{
+    generator <- membership_generators[[name]]
+    if(is.null(generator))
+    {
+        generator <- methods::getRefClass(name)
+        assign(name, generator, envir = membership_generators)
+    }
+    generator$new(...)
+}
+
+# ICL penalty of the memberships Z (one row of coefficients per covariate, or none)
+membership_penalty <- function(Z, coefficients)
+{
+    p <- if(length(coefficients) > 0) nrow(coefficients) else 1
+    p * (ncol(Z) - 1) * log(nrow(Z))
+}
+
+# ICL penalty and size (Q, or sqrt(Q1 Q2) for LBM) of memberships returned by the C++
+cc_ICL_penalty <- function(cc)
+{
+    if(is.null(cc$Z1)) membership_penalty(cc$Z, cc$B)
+    else membership_penalty(cc$Z1, cc$B) + membership_penalty(cc$Z2, cc$G)
+}
+cc_size <- function(cc)
+{
+    if(is.null(cc$Z1)) ncol(cc$Z) else sqrt(ncol(cc$Z1) * ncol(cc$Z2))
+}
+
 order_round_matrix <- function(x)
 {
     floor(10*as.matrix(x[,order(colSums(x),decreasing=T)]))

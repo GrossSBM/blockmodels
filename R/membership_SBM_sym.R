@@ -87,12 +87,7 @@ setRefClass("SBM_sym",
         },
         ICL_penalty = function()
         {
-            if (length(B) > 0) {
-                p <- nrow(B)
-            } else {
-                p <- 1
-            }
-            p * (dim(Z)[2]-1)*log(dim(Z)[1])
+            membership_penalty(Z, B)
         },
         merges = function()
         {
@@ -104,7 +99,7 @@ setRefClass("SBM_sym",
                 {
                     Z2<-Z[,-k2]
                     Z2[,k1]<-Z[,k1]+Z[,k2]
-                    result <- c(result,list(getRefClass('SBM_sym')(from_cc=list(Z=Z2), nodes_covar = nodes_covariates)))
+                    result <- c(result,list(new_membership('SBM_sym', from_cc=list(Z=Z2), nodes_covar = nodes_covariates)))
                 }
             }
             return(result)

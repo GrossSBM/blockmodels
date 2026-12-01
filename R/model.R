@@ -168,8 +168,7 @@ setRefClass("model",
                 {
                     say(1,"Estimation for 2 groups (1+1)")
                     do_with_inits(
-                        list(getRefClass(membership_name)(
-                            network_size = .self$number_of_nodes(), 
+                        list(new_membership(membership_name, network_size = .self$number_of_nodes(), 
                             row_covar = .self$nodes_covariates[["row"]], 
                             col_covar = .self$nodes_covariates[["col"]])),
                             Q = 2, reinitialization_effort = reinitialization_effort)
@@ -178,8 +177,7 @@ setRefClass("model",
                 {
                     say(1,"Estimation for 1 groups")
                     do_with_inits(
-                        list(getRefClass(membership_name)(
-                            network_size=.self$number_of_nodes(), 
+                        list(new_membership(membership_name, network_size=.self$number_of_nodes(), 
                             nodes_covar = .self$nodes_covariates[["node"]])),
                         1,reinitialization_effort)
 
@@ -318,22 +316,8 @@ setRefClass("model",
 
             tic()
             
-            filter<-sapply(
-                inits,
-                function(init)
-                {
-                    d<-init$digest()
-                    !any(
-                        sapply(
-                            digest_already_tried,
-                            function(x)
-                            {
-                                x==d
-                            }
-                        )
-                    )
-                }
-            )
+            digests <- vapply(inits, function(init) init$digest(), "")
+            filter <- !(digests %in% unlist(digest_already_tried))
 
             toc('estimation_already_tried')            
 
@@ -344,12 +328,13 @@ setRefClass("model",
             if(length(inits)>nb_init_max)
             {
                 say(5,'Computing intializations quality')
-                quality<-.self$membership_init_quality(inits)
+                quality<-.self$membership_init_quality(inits, digests)
                 seuil <- (-sort(-quality))[nb_init_max]
                 filter <- filter & (quality >= seuil)
             }
 
             inits <- inits[filter]
+            digests <- digests[filter]
 
             say(4,"Estimation with",length(inits),"initializations")
 
@@ -374,11 +359,7 @@ setRefClass("model",
 
                 log_n_data <- log(.self$data_number()) # once: O(n^2)
                 ICLs <- sapply(results, function(r){
-                            r$PL - .5*(r$model$n_parameters *
-                                        log_n_data
-                                +
-                                getRefClass(membership_name)(
-                                        from_cc=r$membership)$ICL_penalty())
+                            r$PL - .5*(r$model$n_parameters * log_n_data + cc_ICL_penalty(r$membership))
                       })
 
                 if(length(ICL)>=Q)
@@ -396,34 +377,13 @@ setRefClass("model",
                
                 toc('estimation_computation_ICL')
 
-                if(membership_name=="SBM" || membership_name=="SBM_sym")
-                {
-                    xQ <- sapply(
-                        results,
-                        function(r)
-                        {
-                            ncol(getRefClass(membership_name)(from_cc=r$membership)$Z)
-                        }
-                    )
-                }
-                else
-                {
-                    xQ <- sapply(
-                        results,
-                        function(r)
-                        {
-                            membership<-getRefClass(membership_name)(from_cc=r$membership)
-                            return(sqrt(ncol(membership$Z1)*ncol(membership$Z2)))
-                        }
-                    )
-                }
+                xQ <- sapply(results, function(r) cc_size(r$membership))
                 plotting_data$xQ <<- c(plotting_data$xQ,xQ)
                 plotting_data$ICL <<- c(plotting_data$ICL,ICLs)
 
                 toc('updating_plotting_data')
 
-                digest_already_tried <<- c(digest_already_tried,
-                                    lapply(inits,function(x){x$digest()}))
+                digest_already_tried <<- c(digest_already_tried, as.list(digests))
                 
                 toc('estimation_adding_already_tried')
 
@@ -438,13 +398,7 @@ setRefClass("model",
                     kmax<-which.max(ICLs)
 
                     r<-results[[kmax]]
-                    if (membership_name == "LBM"){
-                        memberships[[Q]] <<-
-                            getRefClass(membership_name)(from_cc=r$membership)
-                    } else {
-                        memberships[[Q]] <<-
-                            getRefClass(membership_name)(from_cc=r$membership)
-                    }
+                    memberships[[Q]] <<- new_membership(membership_name, from_cc=r$membership)
                     if(membership_name=="LBM")
                     {
                         say(5,memberships[[Q]]$show_short())
@@ -454,7 +408,7 @@ setRefClass("model",
                     PL[Q] <<- r$PL
                     H[Q] <<- r$H
                     ICL[Q] <<- r$PL - .5*(r$model$n_parameters *
-                        log(.self$data_number()) + memberships[[Q]]$ICL_penalty())
+                        log_n_data + memberships[[Q]]$ICL_penalty())
                     ret<-TRUE
 
                     toc('estimation_saving_goods')
@@ -537,25 +491,15 @@ setRefClass("model",
             return(ret)
         },
 
-        membership_init_quality = function(inits)
+        membership_init_quality = function(inits, digests = vapply(inits, function(init) init$digest(), ""))
         {
             tic()
 
-            quals <- sapply(
-                inits,
-                function(init)
+            quals <- vapply(digests, function(d)
                 {
-                    qual <- digest_already_quality_computed[[init$digest()]]
-                    if(is.null(qual))
-                    {
-                        return(NA)
-                    }
-                    else
-                    {
-                        return(qual)
-                    }
-                }
-            )
+                    qual <- digest_already_quality_computed[[d]]
+                    if(is.null(qual)) NA_real_ else qual
+                }, 0, USE.NAMES = FALSE)
            
             toc('quality_already_computed') 
             
@@ -563,6 +507,7 @@ setRefClass("model",
             if(any(is.na(quals)))
             {
                 inits<-inits[is.na(quals)]
+                digests<-digests[is.na(quals)]
 
                 .self$network_ptr() # before forking: shared by the workers
                 log_n_data <- log(.self$data_number())
@@ -579,11 +524,7 @@ setRefClass("model",
                                             .self$network_ptr(),
                                             FALSE)
 
-                            local_ICL <- r$PL - .5*(r$model$n_parameters *
-                                                log_n_data
-                                        +
-                                        getRefClass(membership_name)(
-                                                from_cc=r$membership)$ICL_penalty())
+                            r$PL - .5*(r$model$n_parameters * log_n_data + cc_ICL_penalty(r$membership))
                         },
                         mc.cores=ncores,
                         verbose=(verbosity>4)
@@ -592,7 +533,7 @@ setRefClass("model",
 
                 for(i in 1:length(inits))
                 {
-                    digest_already_quality_computed[[inits[[i]]$digest()]] <<- naquals[i]
+                    digest_already_quality_computed[[digests[i]]] <<- naquals[i]
                 }
 
                 quals[is.na(quals)] <- naquals
