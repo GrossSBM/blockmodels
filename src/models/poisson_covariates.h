@@ -160,7 +160,7 @@ void e_fixed_step(SBM & membership,
                   poisson_covariates::network & net,
                   mat & lZ)
 {
-    mat eBZD = fill_diag( exp(compute_B(model.beta,net.covariates)), 0);
+    mat eBZD = fill_diag( exp(compute_B(model.beta,net.covariates) % net.maskNA) % net.maskNA, 0);
 
     lZ += -eBZD * membership.Z * model.lambda.t()
           +net.adjZD * membership.Z * log(model.lambda).t()
@@ -177,7 +177,7 @@ void e_fixed_step(SBM_sym & membership,
                   poisson_covariates::network & net,
                   mat & lZ)
 {
-    mat eBZD = fill_diag( exp(compute_B(model.beta,net.covariates)), 0);
+    mat eBZD = fill_diag( exp(compute_B(model.beta,net.covariates) % net.maskNA) % net.maskNA, 0);
 
     lZ += -eBZD * membership.Z * model.lambda
           +net.adjZD * membership.Z * log(model.lambda);
@@ -193,7 +193,7 @@ void e_fixed_step(LBM & membership,
                   mat & lZ1,
                   mat & lZ2)
 {
-    mat eB = exp(compute_B(model.beta,net.covariates));
+    mat eB = exp(compute_B(model.beta,net.covariates) % net.maskNA) % net.maskNA;
 
     lZ1 += -eB * membership.Z2 * model.lambda.t()
            +net.adj * membership.Z2 * log(model.lambda).t();
@@ -223,7 +223,7 @@ double PL(poisson_covariates & model,
 {
     mat B = compute_B(model.beta,net.covariates);
     mat BZD = fill_diag(B,0);
-    mat eBZD = fill_diag(exp(B),0);
+    mat eBZD = fill_diag(exp(B % net.maskNA) % net.maskNA,0);
 
     return(
         accu(
@@ -254,7 +254,7 @@ double PL(poisson_covariates & model,
 {
     mat B = compute_B(model.beta,net.covariates);
     mat BZD = fill_diag(B,0);
-    mat eBZD = fill_diag(exp(B),0);
+    mat eBZD = fill_diag(exp(B % net.maskNA) % net.maskNA,0);
 
     return((
         accu(
@@ -302,7 +302,7 @@ double PL(poisson_covariates & model,
                 -
                 model.lambda
                 %
-                ( membership.Z1.t() * exp(B) * membership.Z2 )
+                ( membership.Z1.t() * (exp(B % net.maskNA) % net.maskNA) * membership.Z2 )
             +
                 log(model.lambda)
                 %
@@ -474,7 +474,7 @@ vec grad(poisson_covariates & model,
          poisson_covariates::network & net)
 {
     mat B = compute_B(model.beta,net.covariates);
-    mat eBZD=fill_diag(exp(B),0);
+    mat eBZD=fill_diag(exp(B % net.maskNA) % net.maskNA,0);
 
     mat dPLodlambda = -membership.Z.t() * eBZD * membership.Z
                       + (membership.Z.t() * net.adjZD * membership.Z) / model.lambda;
@@ -501,7 +501,7 @@ vec grad(poisson_covariates & model,
          poisson_covariates::network & net)
 {
     mat B = compute_B(model.beta,net.covariates);
-    mat eBZD=fill_diag(exp(B),0);
+    mat eBZD=fill_diag(exp(B % net.maskNA) % net.maskNA,0);
 
     mat dPLodlambda = -membership.Z.t() * eBZD * membership.Z
                       + (membership.Z.t() * net.adjZD * membership.Z) / model.lambda;
@@ -542,7 +542,7 @@ vec grad(poisson_covariates & model,
          poisson_covariates::network & net)
 {
     mat B = compute_B(model.beta,net.covariates);
-    mat eB=exp(B);
+    mat eB=exp(B % net.maskNA) % net.maskNA;
 
     mat dPLodlambda = -membership.Z1.t() * eB * membership.Z2
                       + (membership.Z1.t() * net.adj * membership.Z2) / model.lambda;

@@ -643,6 +643,7 @@ vec grad_logf(bernoulli_covariates & model,
         m_k=(2*model.m.n_rows-1-q)*q/2+l;
     }
 
+    if(net.maskNA(i,j) == 0) return zeros<vec>(model.n_parameters); // missing dyad
     colvec yij = net.covariates.tube(i,j);
     double c = model.m(q,l)+vec((model.beta.t() * yij))(0);
     double constante = net.adj(i,j)-sigmo(c);
@@ -720,6 +721,7 @@ double logf(bernoulli_covariates & model,
             unsigned int q,
             unsigned int l)
 {
+    if(net.maskNA(i,j) == 0) return 0; // missing dyad
     colvec yij = net.covariates.tube(i,j);
     double c = model.m(q,l)+vec((model.beta.t() * yij))(0);
     return net.adj(i,j)*c + log(1-sigmo(c));
