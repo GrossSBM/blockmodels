@@ -36,7 +36,9 @@ setRefClass("model",
         profiling_active = "logical",
         profiling_t = "numeric",
 
-        ncores = "numeric"
+        ncores = "numeric",
+
+        network_cache = "ANY" # network built once in C++ (external pointer)
     ),
     methods = list(
         postinit = function()
@@ -358,6 +360,7 @@ setRefClass("model",
 
                 tic()
 
+                .self$network_ptr() # before forking: shared by the workers
                 results<-parallel_lapply(
                     inits,
                     .self$do_one_estim,
@@ -559,6 +562,7 @@ setRefClass("model",
             {
                 inits<-inits[is.na(quals)]
 
+                .self$network_ptr() # before forking: shared by the workers
                 naquals<- simplify2array(
                     parallel_lapply(
                         inits,
@@ -569,7 +573,7 @@ setRefClass("model",
                             r <- dispatcher(membership_name,
                                             membership_init$to_cc(),
                                             model_name,
-                                            .self$network_to_cc(),
+                                            .self$network_ptr(),
                                             FALSE)
 
                             local_ICL <- r$PL - .5*(r$model$n_parameters *
@@ -601,9 +605,19 @@ setRefClass("model",
                 dispatcher(membership_name,
                     membership_init$to_cc(),
                     model_name,
-                    .self$network_to_cc(),
+                    .self$network_ptr(),
                     TRUE)
                 )
+        },
+        network_ptr = function()
+        {
+            # nil after deserialization (autosave): rebuilt
+            if(!inherits(network_cache, "externalptr") || identical(network_cache, new("externalptr")))
+            {
+                network_cache <<- .Call("make_network", model_name, .self$network_to_cc(),
+                                        PACKAGE = "blockmodels")
+            }
+            network_cache
         },
         split_membership = function(Q)
         {
