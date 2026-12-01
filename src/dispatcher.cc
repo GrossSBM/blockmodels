@@ -45,3 +45,30 @@ SEXP make_network(SEXP sexp_model_name, SEXP sexp_network_from_R)
 
     END_RCPP
 }
+
+SEXP gradient_check(SEXP sexp_membership_name, SEXP sexp_model_name, SEXP sexp_membership_init,
+                    SEXP sexp_network, SEXP sexp_h)
+{
+    BEGIN_RCPP
+
+    std::string membership_name = Rcpp::as<std::string>(sexp_membership_name);
+    std::string model_name = Rcpp::as<std::string>(sexp_model_name);
+    Rcpp::List membership_init(sexp_membership_init);
+    Rcpp::List network(sexp_network);
+    double h = Rcpp::as<double>(sexp_h);
+
+    #define BM_CHECK_GRADIENT(m) \
+    if(model_name == #m) \
+    { \
+        if(membership_name == "SBM") return check_gradient<SBM, m>(membership_init, network, h); \
+        if(membership_name == "SBM_sym") return check_gradient<SBM_sym, m>(membership_init, network, h); \
+        if(membership_name == "LBM") return check_gradient<LBM, m>(membership_init, network, h); \
+    }
+    BM_BFGS_MODELS(BM_CHECK_GRADIENT)
+    #undef BM_CHECK_GRADIENT
+
+    Rcpp::stop("No numerical M step for this model and membership.");
+
+    END_RCPP
+}
+

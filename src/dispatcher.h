@@ -43,6 +43,13 @@ using namespace arma;
     X(gaussian_multivariate_independent_homoscedastic) \
     X(gaussian_covariates)
 
+// models whose M step is a numerical optimization (BFGS on PL and grad)
+#define BM_BFGS_MODELS(X) \
+    X(bernoulli_covariates) \
+    X(bernoulli_covariates_fast) \
+    X(poisson_covariates) \
+    X(gaussian_covariates)
+
 // network built once on the R side, shared by the EM runs (and the forked workers)
 struct network_holder_base
 {
@@ -144,3 +151,27 @@ SEXP dispatcher(SEXP membership_name,
 
 RcppExport
 SEXP make_network(SEXP model_name, SEXP network_from_R);
+
+// analytic gradient and central finite differences of PL, at the initial parameters
+template<class membership_type, class model_type>
+Rcpp::List check_gradient(Rcpp::List & membership_from_R, Rcpp::List & network_from_R, double h)
+{
+    membership_type membership(membership_from_R);
+    typename model_type::network net(network_from_R);
+    model_type model(membership, net);
+    vec theta = model.to_vector();
+    vec g = grad(model, membership, net);
+    vec fd(theta.n_elem);
+    for(unsigned int p = 0; p < theta.n_elem; p++)
+    {
+        vec e = zeros<vec>(theta.n_elem);
+        e(p) = h;
+        model_type plus(membership, vec(theta + e)), minus(membership, vec(theta - e));
+        fd(p) = (PL(plus, membership, net) - PL(minus, membership, net)) / (2 * h);
+    }
+    return Rcpp::List::create(Rcpp::Named("grad") = g, Rcpp::Named("finite_differences") = fd);
+}
+
+RcppExport
+SEXP gradient_check(SEXP membership_name, SEXP model_name, SEXP membership_init, SEXP network, SEXP h);
+

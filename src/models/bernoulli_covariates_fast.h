@@ -944,7 +944,9 @@ vec grad(bernoulli_covariates_fast & model,
     }
 
     vec out(model.n_parameters);
-    vec vdm = vech(dm);
+    mat dm2 = 2*dm; // m_ql = m_lq: both terms
+    dm2.diag() = dm.diag();
+    vec vdm = vech(dm2);
 
     out.subvec(0,vdm.n_elem-1) = vdm;
     out.subvec(vdm.n_elem,model.n_parameters-1) = dbeta;

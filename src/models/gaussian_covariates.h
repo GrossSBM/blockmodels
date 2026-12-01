@@ -811,8 +811,8 @@ vec grad(gaussian_covariates & model,
     vec vdmu = vech(dmu);
 
     out.subvec(0,vdmu.n_elem-1) = vdmu;
-    out.subvec(vdmu.n_elem,model.n_parameters-2) = dbeta;
-    out(model.n_parameters-1) = dsigma2;
+    out.subvec(vdmu.n_elem,model.n_parameters-2) = .5*dbeta; // i < j
+    out(model.n_parameters-1) = .5*dsigma2;
     return(out);
 }
 

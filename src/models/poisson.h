@@ -87,7 +87,7 @@ void e_fixed_step(LBM & membership, poisson & model, poisson::network & net, mat
 
 // M step shared by SBM, SBM_sym and LBM
 inline
-double poisson_m_step(const mat & Zr, poisson & model, poisson::network & net)
+double poisson_m_step(const mat & Zr, poisson & model, double accu_log_fact)
 {
     mat ZtAZ = Zr.t() * model.prod.AZ;
     mat ZtMZ = Zr.t() * model.prod.MZ;
@@ -96,7 +96,7 @@ double poisson_m_step(const mat & Zr, poisson & model, poisson::network & net)
     return
         (
             accu( - (model.lambda % ZtMZ) + (log(model.lambda) % ZtAZ) )
-            - net.accu_log_fact_X
+            - accu_log_fact
         );
 }
 
@@ -105,7 +105,7 @@ inline
 double m_step(SBM & membership, poisson & model, poisson::network & net)
 {
     model.prod.update_sbm(net, membership.Z);
-    return poisson_m_step(membership.Z, model, net);
+    return poisson_m_step(membership.Z, model, net.accu_log_fact_XZD);
 }
 
 template<>
@@ -113,7 +113,7 @@ inline
 double m_step(SBM_sym & membership, poisson & model, poisson::network & net)
 {
     model.prod.update_sym(net, membership.Z);
-    return poisson_m_step(membership.Z, model, net)/2;
+    return poisson_m_step(membership.Z, model, net.accu_log_fact_XZD)/2;
 }
 
 template<>
@@ -121,5 +121,5 @@ inline
 double m_step(LBM & membership, poisson & model, poisson::network & net)
 {
     model.prod.update_lbm(net, membership.Z1, membership.Z2);
-    return poisson_m_step(membership.Z1, model, net);
+    return poisson_m_step(membership.Z1, model, net.accu_log_fact_X);
 }

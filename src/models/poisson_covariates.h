@@ -237,8 +237,8 @@ double PL(poisson_covariates & model,
                 ( membership.Z.t() * net.adjZD * membership.Z )
             )
         +
-        accu( net.adj%B )
-        - net.accu_log_fact_X
+        accu( net.adj%BZD )
+        - net.accu_log_fact_XZD
         );
     
 }
@@ -268,8 +268,8 @@ double PL(poisson_covariates & model,
                 ( membership.Z.t() * net.adjZD * membership.Z )
             )
         +
-        accu( net.adj%B )
-        - net.accu_log_fact_X
+        accu( net.adj%BZD )
+        - net.accu_log_fact_XZD
         ) /2 );
     
 }
