@@ -49,6 +49,15 @@ void e_fixed_step(LBM & membership, model_type & model, network_type &net, mat &
                 }
 }
 
+// PL, and its gradient in g when the model computes both at once (with_grad)
+template<class model_type, class membership_type, class network_type>
+inline
+double PL_maybe_grad(model_type & model, membership_type & membership, network_type & net, vec & g, bool & with_grad)
+{
+    with_grad = false;
+    return PL(model, membership, net);
+}
+
 template<class membership_type, class model_type, class network_type>
 inline
 double m_step(membership_type & membership, model_type & model, network_type & net)
@@ -63,8 +72,10 @@ double m_step(membership_type & membership, model_type & model, network_type & n
      * The hessian is the hessian of the opposite liklihood
      */
 
-    vec gradient = - grad(model,membership, net);
-    double value = - PL(model,membership, net);
+    vec gradient;
+    bool with_grad;
+    double value = - PL_maybe_grad(model, membership, net, gradient, with_grad);
+    gradient = with_grad ? vec(-gradient) : vec(-grad(model, membership, net));
     #ifdef DEBUG_M
     fprintf(stderr,"M numerical optim: %f\n",value);
     gradient.print("gradient:");
@@ -98,14 +109,16 @@ double m_step(membership_type & membership, model_type & model, network_type & n
 
         double a=1.99 * maximum_step_in_direction(membership,model,net,direction);
         double new_value=0;
+        model_type model_added = model;
+        vec new_gradient;
 
         unsigned int line_search_iteration_counter = 0;
         do
         {
             line_search_iteration_counter++;
             a *= .5;
-            model_type model_added = copy_and_add(model,membership,a*direction);
-            new_value = - PL(model_added,membership, net);
+            model_added = copy_and_add(model,membership,a*direction);
+            new_value = - PL_maybe_grad(model_added, membership, net, new_gradient, with_grad);
             #ifdef DEBUG_M
             fprintf(stderr,"line search: a=%f\tvalue=%f\told_value=%f\tobj=%f\n",a,new_value,value,value+.25*a*D_direction);
             #endif
@@ -119,9 +132,8 @@ double m_step(membership_type & membership, model_type & model, network_type & n
             continue;
         }
 
-        model = copy_and_add(model,membership,a*direction);
-
-        vec new_gradient = - grad(model,membership, net);
+        model = model_added;
+        new_gradient = with_grad ? vec(-new_gradient) : vec(-grad(model, membership, net));
         vec diff_grad = new_gradient-gradient;
 
         double ys = a*mat(diff_grad.t()*direction)(0);

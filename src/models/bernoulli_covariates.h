@@ -401,14 +401,6 @@ mat bc_F(double m_ql, const mat & B, const mat & A, const uvec & out)
     return F;
 }
 
-inline
-mat bc_R(double m_ql, const mat & B, const mat & A, const uvec & out)
-{
-    mat R = A - 1/(1 + exp(-(B + m_ql)));
-    R.elem(out).zeros();
-    return R;
-}
-
 template<>
 inline
 void e_fixed_step(SBM & membership, bernoulli_covariates & model, bernoulli_covariates::network & net, mat & lZ)
@@ -453,87 +445,86 @@ void e_fixed_step(LBM & membership, bernoulli_covariates & model, bernoulli_cova
         }
 }
 
-// sum over (q, l) of Z1_q' F_ql Z2_l
+// sum over (q, l) of Z1_q' F_ql Z2_l and, if with_grad, dm_ql = Z1_q' R_ql Z2_l and
+// dbeta_k = sum of X_k o G, G = sum over (q, l) of (Z1_q Z2_l') o R_ql: one exp per pair
 inline
-double bc_PL(bernoulli_covariates & model, const mat & Z1, const mat & Z2, bernoulli_covariates::network & net,
-             const uvec & out, bool sym)
+double bc_eval(bernoulli_covariates & model, const mat & Z1, const mat & Z2, bernoulli_covariates::network & net,
+               const uvec & out, bool sym, bool with_grad, mat & dm, vec & dbeta)
 {
     mat B = compute_B(model.beta, net.covariates);
     double value = 0;
-    for(unsigned int q = 0; q < Z1.n_cols; q++)
-        for(unsigned int l = sym ? q : 0; l < Z2.n_cols; l++)
-            value += (sym && l != q ? 2 : 1) * dot(Z1.col(q), bc_F(model.m(q,l), B, net.adj, out) * Z2.col(l));
-    return value;
-}
-
-template<>
-inline
-double PL(bernoulli_covariates & model, SBM & membership, bernoulli_covariates::network & net)
-{
-    return bc_PL(model, membership.Z, membership.Z, net, net.unobsZD, false);
-}
-
-template<>
-inline
-double PL(bernoulli_covariates & model, SBM_sym & membership, bernoulli_covariates::network & net)
-{
-    return bc_PL(model, membership.Z, membership.Z, net, net.unobsZD, true) / 2; // i < j
-}
-
-template<>
-inline
-double PL(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net)
-{
-    return bc_PL(model, membership.Z1, membership.Z2, net, net.unobs, false);
-}
-
-// dm_ql = Z1_q' R_ql Z2_l, dbeta_k = sum of X_k o G, G = sum over (q, l) of (Z1_q Z2_l') o R_ql
-inline
-void bc_grad(bernoulli_covariates & model, const mat & Z1, const mat & Z2, bernoulli_covariates::network & net,
-             const uvec & out, bool sym, mat & dm, vec & dbeta)
-{
-    mat B = compute_B(model.beta, net.covariates);
-    dm.zeros(Z1.n_cols, Z2.n_cols);
-    mat G = zeros<mat>(B.n_rows, B.n_cols);
+    mat G;
+    if(with_grad)
+    {
+        dm.zeros(Z1.n_cols, Z2.n_cols);
+        G.zeros(B.n_rows, B.n_cols);
+    }
     for(unsigned int q = 0; q < Z1.n_cols; q++)
         for(unsigned int l = sym ? q : 0; l < Z2.n_cols; l++)
         {
-            mat R = bc_R(model.m(q,l), B, net.adj, out);
+            double w = sym && l != q ? 2 : 1;
+            mat C = B + model.m(q,l);
+            mat E = exp(C);
+            mat F = net.adj % C - log1p(E);
+            F.elem(out).zeros();
+            value += w * dot(Z1.col(q), F * Z2.col(l));
+            if(!with_grad) continue;
+            mat R = net.adj - (1 - 1/(1 + E));
+            R.elem(out).zeros();
             dm(q,l) = dot(Z1.col(q), R * Z2.col(l));
             if(sym) dm(l,q) = dm(q,l);
-            G += (sym && l != q ? 2 : 1) * (Z1.col(q) * Z2.col(l).t()) % R;
+            G += w * (Z1.col(q) * Z2.col(l).t()) % R;
         }
-    dbeta.set_size(net.covariates.n_slices);
-    for(unsigned int k = 0; k < net.covariates.n_slices; k++)
-        dbeta(k) = accu(G % net.covariates.slice(k));
+    if(with_grad)
+    {
+        dbeta.set_size(net.covariates.n_slices);
+        for(unsigned int k = 0; k < net.covariates.n_slices; k++)
+            dbeta(k) = accu(G % net.covariates.slice(k));
+    }
+    return value;
 }
 
-template<>
+// PL and its gradient for each membership
 inline
-vec grad(bernoulli_covariates & model, SBM & membership, bernoulli_covariates::network & net)
+double bc_eval(bernoulli_covariates & model, SBM & membership, bernoulli_covariates::network & net, bool with_grad, vec & g)
 {
     mat dm; vec dbeta;
-    bc_grad(model, membership.Z, membership.Z, net, net.unobsZD, false, dm, dbeta);
-    return join_cols(vectorise(dm), dbeta);
+    double value = bc_eval(model, membership.Z, membership.Z, net, net.unobsZD, false, with_grad, dm, dbeta);
+    if(with_grad) g = join_cols(vectorise(dm), dbeta);
+    return value;
 }
 
-template<>
 inline
-vec grad(bernoulli_covariates & model, SBM_sym & membership, bernoulli_covariates::network & net)
+double bc_eval(bernoulli_covariates & model, SBM_sym & membership, bernoulli_covariates::network & net, bool with_grad, vec & g)
 {
     mat dm; vec dbeta;
-    bc_grad(model, membership.Z, membership.Z, net, net.unobsZD, true, dm, dbeta);
+    double value = bc_eval(model, membership.Z, membership.Z, net, net.unobsZD, true, with_grad, dm, dbeta);
     // i < j: off-diagonal blocks counted once in vech, diagonal blocks and beta halved
-    dm.diag() /= 2;
-    return join_cols(vech(dm), dbeta / 2);
+    if(with_grad)
+    {
+        dm.diag() /= 2;
+        g = join_cols(vech(dm), dbeta / 2);
+    }
+    return value / 2;
 }
 
-template<>
 inline
-vec grad(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net)
+double bc_eval(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net, bool with_grad, vec & g)
 {
     mat dm; vec dbeta;
-    bc_grad(model, membership.Z1, membership.Z2, net, net.unobs, false, dm, dbeta);
-    return join_cols(vectorise(dm), dbeta);
+    double value = bc_eval(model, membership.Z1, membership.Z2, net, net.unobs, false, with_grad, dm, dbeta);
+    if(with_grad) g = join_cols(vectorise(dm), dbeta);
+    return value;
 }
 
+#define BC_PL_GRAD(membership_type) \
+template<> inline double PL(bernoulli_covariates & model, membership_type & membership, bernoulli_covariates::network & net) \
+{ vec g; return bc_eval(model, membership, net, false, g); } \
+template<> inline vec grad(bernoulli_covariates & model, membership_type & membership, bernoulli_covariates::network & net) \
+{ vec g; bc_eval(model, membership, net, true, g); return g; } \
+template<> inline double PL_maybe_grad(bernoulli_covariates & model, membership_type & membership, bernoulli_covariates::network & net, vec & g, bool & with_grad) \
+{ with_grad = true; return bc_eval(model, membership, net, true, g); }
+BC_PL_GRAD(SBM)
+BC_PL_GRAD(SBM_sym)
+BC_PL_GRAD(LBM)
+#undef BC_PL_GRAD
