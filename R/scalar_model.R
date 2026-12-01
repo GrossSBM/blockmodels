@@ -191,10 +191,10 @@ setRefClass("scalar_model",
                         say(1, "Computation of eigen decomposition used for initalizations")
                         
                         error <- .self$residual(1)
-                        W<- error %*% t(error)
+                        W<- tcrossprod(error)
                         W<-1/(1+exp(-W/sd(W)))
-                        D<- diag(1/sqrt(rowSums(W)))
-                        L<- D %*% W %*% D
+                        d<- 1/sqrt(rowSums(W))
+                        L<- W * outer(d, d) # D W D, D = diag(d)
 
                         precomputed$eigen <<- eigen(L, symmetric=TRUE)
                     }
@@ -215,19 +215,19 @@ setRefClass("scalar_model",
                         
                         say(2,"for rows")
                         
-                        W1<- error %*% t(error)
+                        W1<- tcrossprod(error)
                         W1<-1/(1+exp(-W1/sd(W1)))
-                        D1<- diag(1/sqrt(rowSums(W1)))
-                        L1<- D1 %*% W1 %*% D1
+                        d1<- 1/sqrt(rowSums(W1))
+                        L1<- W1 * outer(d1, d1)
 
                         precomputed$eigen1 <<- eigen(L1, symmetric=TRUE)
                         
                         say(2,"for cols")
                         
-                        W2<- t(error) %*% error
+                        W2<- crossprod(error)
                         W2<-1/(1+exp(-W2/sd(W2)))
-                        D2<- diag(1/sqrt(rowSums(W2)))
-                        L2<- D2 %*% W2 %*% D2
+                        d2<- 1/sqrt(rowSums(W2))
+                        L2<- W2 * outer(d2, d2)
 
                         precomputed$eigen2 <<- eigen(L2, symmetric=TRUE)
                     }
