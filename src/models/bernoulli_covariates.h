@@ -389,14 +389,14 @@ double maximum_step_in_direction(membership_type & membership, bernoulli_covaria
 
 
 
-// Matrix forms of the E step, PL and grad: F = A o C + log(1 - sigmo(C)), R = A - sigmo(C),
-// C = m_ql + sum_k beta_k X_k, null out of the likelihood
+// Matrix forms of the E step, PL and grad: F = A o C - log(1 + exp(C)), R = A - sigmo(C),
+// C = m_ql + sum_k beta_k X_k, null out of the likelihood; sym: F and R symmetric, pairs q <= l
 
 inline
 mat bc_F(double m_ql, const mat & B, const mat & A, const uvec & out)
 {
     mat C = B + m_ql;
-    mat F = A % C + log(1 - 1/(1 + exp(-C)));
+    mat F = A % C - log1p(exp(C));
     F.elem(out).zeros();
     return F;
 }
@@ -455,13 +455,14 @@ void e_fixed_step(LBM & membership, bernoulli_covariates & model, bernoulli_cova
 
 // sum over (q, l) of Z1_q' F_ql Z2_l
 inline
-double bc_PL(bernoulli_covariates & model, const mat & Z1, const mat & Z2, bernoulli_covariates::network & net, const uvec & out)
+double bc_PL(bernoulli_covariates & model, const mat & Z1, const mat & Z2, bernoulli_covariates::network & net,
+             const uvec & out, bool sym)
 {
     mat B = compute_B(model.beta, net.covariates);
     double value = 0;
     for(unsigned int q = 0; q < Z1.n_cols; q++)
-        for(unsigned int l = 0; l < Z2.n_cols; l++)
-            value += dot(Z1.col(q), bc_F(model.m(q,l), B, net.adj, out) * Z2.col(l));
+        for(unsigned int l = sym ? q : 0; l < Z2.n_cols; l++)
+            value += (sym && l != q ? 2 : 1) * dot(Z1.col(q), bc_F(model.m(q,l), B, net.adj, out) * Z2.col(l));
     return value;
 }
 
@@ -469,37 +470,38 @@ template<>
 inline
 double PL(bernoulli_covariates & model, SBM & membership, bernoulli_covariates::network & net)
 {
-    return bc_PL(model, membership.Z, membership.Z, net, net.unobsZD);
+    return bc_PL(model, membership.Z, membership.Z, net, net.unobsZD, false);
 }
 
 template<>
 inline
 double PL(bernoulli_covariates & model, SBM_sym & membership, bernoulli_covariates::network & net)
 {
-    return bc_PL(model, membership.Z, membership.Z, net, net.unobsZD) / 2; // i < j
+    return bc_PL(model, membership.Z, membership.Z, net, net.unobsZD, true) / 2; // i < j
 }
 
 template<>
 inline
 double PL(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net)
 {
-    return bc_PL(model, membership.Z1, membership.Z2, net, net.unobs);
+    return bc_PL(model, membership.Z1, membership.Z2, net, net.unobs, false);
 }
 
 // dm_ql = Z1_q' R_ql Z2_l, dbeta_k = sum of X_k o G, G = sum over (q, l) of (Z1_q Z2_l') o R_ql
 inline
 void bc_grad(bernoulli_covariates & model, const mat & Z1, const mat & Z2, bernoulli_covariates::network & net,
-             const uvec & out, mat & dm, vec & dbeta)
+             const uvec & out, bool sym, mat & dm, vec & dbeta)
 {
     mat B = compute_B(model.beta, net.covariates);
     dm.zeros(Z1.n_cols, Z2.n_cols);
     mat G = zeros<mat>(B.n_rows, B.n_cols);
     for(unsigned int q = 0; q < Z1.n_cols; q++)
-        for(unsigned int l = 0; l < Z2.n_cols; l++)
+        for(unsigned int l = sym ? q : 0; l < Z2.n_cols; l++)
         {
             mat R = bc_R(model.m(q,l), B, net.adj, out);
             dm(q,l) = dot(Z1.col(q), R * Z2.col(l));
-            G += (Z1.col(q) * Z2.col(l).t()) % R;
+            if(sym) dm(l,q) = dm(q,l);
+            G += (sym && l != q ? 2 : 1) * (Z1.col(q) * Z2.col(l).t()) % R;
         }
     dbeta.set_size(net.covariates.n_slices);
     for(unsigned int k = 0; k < net.covariates.n_slices; k++)
@@ -511,7 +513,7 @@ inline
 vec grad(bernoulli_covariates & model, SBM & membership, bernoulli_covariates::network & net)
 {
     mat dm; vec dbeta;
-    bc_grad(model, membership.Z, membership.Z, net, net.unobsZD, dm, dbeta);
+    bc_grad(model, membership.Z, membership.Z, net, net.unobsZD, false, dm, dbeta);
     return join_cols(vectorise(dm), dbeta);
 }
 
@@ -520,7 +522,7 @@ inline
 vec grad(bernoulli_covariates & model, SBM_sym & membership, bernoulli_covariates::network & net)
 {
     mat dm; vec dbeta;
-    bc_grad(model, membership.Z, membership.Z, net, net.unobsZD, dm, dbeta);
+    bc_grad(model, membership.Z, membership.Z, net, net.unobsZD, true, dm, dbeta);
     // i < j: off-diagonal blocks counted once in vech, diagonal blocks and beta halved
     dm.diag() /= 2;
     return join_cols(vech(dm), dbeta / 2);
@@ -531,7 +533,7 @@ inline
 vec grad(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net)
 {
     mat dm; vec dbeta;
-    bc_grad(model, membership.Z1, membership.Z2, net, net.unobs, dm, dbeta);
+    bc_grad(model, membership.Z1, membership.Z2, net, net.unobs, false, dm, dbeta);
     return join_cols(vectorise(dm), dbeta);
 }
 
