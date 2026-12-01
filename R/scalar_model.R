@@ -81,12 +81,10 @@ setRefClass("scalar_model",
             if(membership_name == "SBM" || membership_name == "SBM_sym")
             {
                 result <- list()
+                coordinates_t <- rbind(t(error), error) # node i: row and column i
                 for(q in 1:Q)
                 {
-                    sub_classif <- coordinates_split(
-                        cbind(error, t(error)),
-                        membership$Z[,q]
-                        )
+                    sub_classif <- coordinates_split(coordinates_t, membership$Z[,q])
                     Z <- cbind(membership$Z,membership$Z[,q])
                     Z[,q] <- Z[,q]*sub_classif
                     Z[,Q+1] <- Z[,Q+1]*(1-sub_classif)
@@ -124,12 +122,10 @@ setRefClass("scalar_model",
                 result <- list()
                 if(split1)
                 {
+                    coordinates_t <- t(error)
                     for(q in 1:Q1)
                     {
-                        sub_classif <- coordinates_split(
-                            cbind(error),
-                            membership$Z1[,q]
-                            )
+                        sub_classif <- coordinates_split(coordinates_t, membership$Z1[,q])
                         Z1 <- cbind(membership$Z1,membership$Z1[,q])
                         Z1[,q] <- Z1[,q]*sub_classif
                         Z1[,Q1+1] <- Z1[,Q1+1]*(1-sub_classif)
@@ -143,10 +139,7 @@ setRefClass("scalar_model",
                 {
                     for(q in 1:Q2)
                     {
-                        sub_classif <- coordinates_split(
-                            cbind(t(error)),
-                            membership$Z2[,q]
-                            )
+                        sub_classif <- coordinates_split(error, membership$Z2[,q])
                         Z2 <- cbind(membership$Z2,membership$Z2[,q])
                         Z2[,q] <- Z2[,q]*sub_classif
                         Z2[,Q2+1] <- Z2[,Q2+1]*(1-sub_classif)
