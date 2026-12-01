@@ -99,7 +99,8 @@ double m_step(membership_type & membership, model_type & model, network_type & n
             #ifdef DEBUG_M
             fprintf(stderr,"line search: a=%f\tvalue=%f\told_value=%f\tobj=%f\n",a,new_value,value,value+.25*a*D_direction);
             #endif
-        } while(new_value-value > .25 * a * D_direction && line_search_iteration_counter < LINE_SEARCH_ITER_MAX);
+        } while((new_value-value > .25 * a * D_direction || !std::isfinite(new_value)) // NaN: step too large
+                && line_search_iteration_counter < LINE_SEARCH_ITER_MAX);
 
         if(line_search_iteration_counter == LINE_SEARCH_ITER_MAX)
             break;
