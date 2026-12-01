@@ -3,55 +3,17 @@ class bernoulli
 {
     public:
 
-    class network
+    class network : public scalar_network
     {
         public:
-        mat adj; // adjacency matrix
-
-        // For NA handling
-        mat maskNA;
-
-        // precalculated matrices for SBM
-        mat adjZD; 
-        mat ones_minus_adj_ZD;
-        mat adjZDt;
-        mat ones_minus_adj_ZDt;
-        mat onesZD;
-
-        // precalculated matrices for LBM
-        mat ones_minus_adj;
-        mat adjt;
-        mat ones_minus_adjt;
-        mat adj_ones;
-
-
-        network(Rcpp::List & network_from_R)
-        {
-            mat adj_orig = network_from_R["adjacency"];
-
-            maskNA = compute_mask(adj_orig);
-
-
-            // missing entries are set to 0 in all the precomputed matrices, so
-            // that they do not contribute to the computations
-            adj = replace_missing_values(adj_orig);
-            adjZD = fill_diag(adj,0);
-            ones_minus_adj_ZD = fill_diag((1-adj) % maskNA,0);
-            adjZDt = adjZD.t();
-            ones_minus_adj_ZDt = ones_minus_adj_ZD.t();
-            onesZD = fill_diag(maskNA,0);
-
-            ones_minus_adj = (1-adj) % maskNA;
-            adjt = adj.t();
-            ones_minus_adjt = ones_minus_adj.t();
-            adj_ones = maskNA;
-
-        }
+        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"])) {}
     };
 
     /* parameters */
     unsigned int n_parameters;
     mat pi;
+
+    scalar_products prod;
 
     bernoulli(SBM & membership, bernoulli::network & net)
     {
@@ -85,33 +47,37 @@ class bernoulli
 template <>
 inline void e_fixed_step(SBM &membership, bernoulli &model, bernoulli::network &net, mat &lZ)
 {
-    lZ += net.adjZD * membership.Z * log(model.pi).t() + net.ones_minus_adj_ZD * membership.Z * log(1 - model.pi).t() + net.adjZDt * membership.Z * log(model.pi) + net.ones_minus_adj_ZDt * membership.Z * log(1 - model.pi);
+    model.prod.update_sbm(net, membership.Z);
+    const scalar_products & p = model.prod;
+    lZ += p.AZ * log(model.pi).t() + (p.MZ - p.AZ) * log(1 - model.pi).t()
+        + p.AtZ * log(model.pi) + (p.MtZ - p.AtZ) * log(1 - model.pi);
 }
 
 template<>
 inline
 void e_fixed_step(SBM_sym & membership, bernoulli & model, bernoulli::network & net, mat & lZ)
 {
-    lZ+= net.adjZD * membership.Z * log(model.pi)
-       + net.ones_minus_adj_ZD * membership.Z * log(1-model.pi);
+    model.prod.update_sym(net, membership.Z);
+    const scalar_products & p = model.prod;
+    lZ += p.AZ * log(model.pi) + (p.MZ - p.AZ) * log(1 - model.pi);
 }
 
 template<>
 inline
 void e_fixed_step(LBM & membership, bernoulli & model, bernoulli::network & net, mat & lZ1, mat & lZ2)
 {
-    lZ1 += net.adj * membership.Z2 * log(model.pi).t()
-         + net.ones_minus_adj * membership.Z2 * log(1-model.pi).t();
-    lZ2 += net.adjt * membership.Z1 * log(model.pi)
-         + net.ones_minus_adjt * membership.Z1 * log(1-model.pi);
+    model.prod.update_lbm(net, membership.Z1, membership.Z2);
+    const scalar_products & p = model.prod;
+    lZ1 += p.AZ * log(model.pi).t() + (p.MZ - p.AZ) * log(1 - model.pi).t();
+    lZ2 += p.AtZ * log(model.pi) + (p.MtZ - p.AtZ) * log(1 - model.pi);
 }
 
-template<>
+// M step shared by SBM and SBM_sym
 inline
-double m_step(SBM & membership, bernoulli & model, bernoulli::network & net)
+double bernoulli_m_step_sbm(const mat & Z, bernoulli & model)
 {
-    mat ZtAZ = membership.Z.t() * net.adjZD * membership.Z;
-    mat ZtOZ = membership.Z.t() * net.onesZD * membership.Z;
+    mat ZtAZ = Z.t() * model.prod.AZ;
+    mat ZtOZ = Z.t() * model.prod.MZ;
 
     model.pi = ZtAZ / ZtOZ;
 
@@ -125,25 +91,34 @@ double m_step(SBM & membership, bernoulli & model, bernoulli::network & net)
 
 template<>
 inline
+double m_step(SBM & membership, bernoulli & model, bernoulli::network & net)
+{
+    model.prod.update_sbm(net, membership.Z);
+    return bernoulli_m_step_sbm(membership.Z, model);
+}
+
+template<>
+inline
 double m_step(SBM_sym & membership, bernoulli & model, bernoulli::network & net)
 {
-    return m_step<SBM>(membership,model,net)/2;
+    model.prod.update_sym(net, membership.Z);
+    return bernoulli_m_step_sbm(membership.Z, model)/2;
 }
 
 template<>
 inline
 double m_step(LBM & membership, bernoulli & model, bernoulli::network & net)
 {
-    mat Z1tAZ2 = membership.Z1.t() * net.adj * membership.Z2;
+    model.prod.update_lbm(net, membership.Z1, membership.Z2);
+    mat Z1tAZ2 = membership.Z1.t() * model.prod.AZ;
+    mat Z1tMZ2 = membership.Z1.t() * model.prod.MZ;
 
-    model.pi = Z1tAZ2 / (membership.Z1.t() * net.adj_ones * membership.Z2);
+    model.pi = Z1tAZ2 / Z1tMZ2;
 
     return
         (
             accu( log(model.pi) % Z1tAZ2 )
             +
-            accu( log(1-model.pi) % (membership.Z1.t() * net.ones_minus_adj * membership.Z2) )
+            accu( log(1-model.pi) % (Z1tMZ2 - Z1tAZ2) )
         );
 }
-
-
