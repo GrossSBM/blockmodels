@@ -264,12 +264,19 @@ void e_fixed_step(SBM & membership,
     lZ += net.adjDZ * membership.Z * model.m.t()
         + net.adjDZ.t() * membership.Z * model.m;
 
+    // one product with Z per power of B
+    std::vector<mat> PZ(2*bcf_K+1), PtZ(2*bcf_K+1);
+    for(unsigned int s=0; s<=2*bcf_K; s++)
+    {
+        PZ[s] = power_BoT[s] * membership.Z;
+        PtZ[s] = power_BoT[s].t() * membership.Z;
+    }
     for(unsigned int k=0; k<=bcf_K; k++)
     {
         for(unsigned int t=0; t<=2*k; t++)
         {
-            lZ += bcf[k][t] * power_BoT[2*k-t] * membership.Z * power_moT[t].t()
-                + bcf[k][t] * power_BoT[2*k-t].t() * membership.Z * power_moT[t];
+            lZ += bcf[k][t] * PZ[2*k-t] * power_moT[t].t()
+                + bcf[k][t] * PtZ[2*k-t] * power_moT[t];
         }
     }
 }
@@ -311,11 +318,15 @@ void e_fixed_step(SBM_sym & membership,
 
     lZ += net.adjDZ * membership.Z * model.m;
 
+    // one product with Z per power of B
+    std::vector<mat> PZ(2*bcf_K+1);
+    for(unsigned int s=0; s<=2*bcf_K; s++)
+        PZ[s] = power_BoT[s] * membership.Z;
     for(unsigned int k=0; k<=bcf_K; k++)
     {
         for(unsigned int t=0; t<=2*k; t++)
         {
-            lZ += bcf[k][t] * power_BoT[2*k-t] * membership.Z * power_moT[t];
+            lZ += bcf[k][t] * PZ[2*k-t] * power_moT[t];
         }
     }
 }
@@ -360,12 +371,19 @@ void e_fixed_step(LBM & membership,
     lZ1 += net.adjD * membership.Z2 * model.m.t();
     lZ2 += net.adjD.t() * membership.Z1 * model.m;
 
+    // one product with Z per power of B
+    std::vector<mat> PZ2(2*bcf_K+1), PtZ1(2*bcf_K+1);
+    for(unsigned int s=0; s<=2*bcf_K; s++)
+    {
+        PZ2[s] = power_BoT[s] * membership.Z2;
+        PtZ1[s] = power_BoT[s].t() * membership.Z1;
+    }
     for(unsigned int k=0; k<=bcf_K; k++)
     {
         for(unsigned int t=0; t<=2*k; t++)
         {
-            lZ1 += bcf[k][t] * power_BoT[2*k-t] * membership.Z2 * power_moT[t].t();
-            lZ2 += bcf[k][t] * power_BoT[2*k-t].t() * membership.Z1 * power_moT[t];
+            lZ1 += bcf[k][t] * PZ2[2*k-t] * power_moT[t].t();
+            lZ2 += bcf[k][t] * PtZ1[2*k-t] * power_moT[t];
         }
     }
 }
