@@ -91,7 +91,7 @@ setRefClass("scalar_model",
                     Z[,q] <- Z[,q]*sub_classif
                     Z[,Q+1] <- Z[,Q+1]*(1-sub_classif)
                     result <- c(result, list(
-                            new_membership(membership_name, from_cc=list(Z=Z), nodes_covar = .self$nodes_covariates[["node"]])
+                            sbm_init(Z, .self$nodes_covariates[["node"]])
                         ))
                 }
                 return(result)
@@ -134,8 +134,7 @@ setRefClass("scalar_model",
                         Z1[,q] <- Z1[,q]*sub_classif
                         Z1[,Q1+1] <- Z1[,Q1+1]*(1-sub_classif)
                         result <- c(result, list(
-                                new_membership(membership_name, from_cc=list(Z1=Z1,Z2=membership$Z2, row_covariates =.self$nodes_covariates[["row"]],
-                                col_covariates=.self$nodes_covariates[["col"]]))
+                                lbm_init(Z1, membership$Z2, .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
                             ))
                     }
                 }
@@ -152,8 +151,7 @@ setRefClass("scalar_model",
                         Z2[,q] <- Z2[,q]*sub_classif
                         Z2[,Q2+1] <- Z2[,Q2+1]*(1-sub_classif)
                         result <- c(result, list(
-                                new_membership(membership_name, from_cc=list(Z1=membership$Z1,Z2=Z2, row_covariates=.self$nodes_covariates[["row"]],
-                                col_covariates=.self$nodes_covariates[["col"]]))
+                                lbm_init(membership$Z1, Z2, .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
                             ))
                     }
                 }
@@ -222,12 +220,8 @@ setRefClass("scalar_model",
             {
                 return(
                     list(
-                        new_membership(membership_name, classif=blockmodelskmeans(
-                                as.matrix(.self$spectral_vectors("eigen", Q)),
-                                Q
-                            ),
-                            nodes_covar = .self$nodes_covariates[["node"]]
-                        )
+                        sbm_init(classif_matrix(blockmodelskmeans(as.matrix(.self$spectral_vectors("eigen", Q)), Q)),
+                                 .self$nodes_covariates[["node"]])
                     )
                 )
             }
@@ -263,13 +257,10 @@ setRefClass("scalar_model",
                         Q2<-Q-Q1
                         if(Q1<=nrow(adj) && Q2<=ncol(adj))
                         {
-                            result[[Q1]] <- new_membership(membership_name, classif=list(
-                                    blockmodelskmeans(as.matrix(.self$spectral_vectors("eigen1", Q1)),Q1),
-                                    blockmodelskmeans(as.matrix(.self$spectral_vectors("eigen2", Q2)),Q2)
-                                ),
-                                row_covar = .self$nodes_covariates[["row"]],
-                                col_covar = .self$nodes_covariates[["col"]]
-                            )
+                            result[[Q1]] <- lbm_init(
+                                classif_matrix(blockmodelskmeans(as.matrix(.self$spectral_vectors("eigen1", Q1)),Q1)),
+                                classif_matrix(blockmodelskmeans(as.matrix(.self$spectral_vectors("eigen2", Q2)),Q2)),
+                                .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
                         }
                     }
                 }

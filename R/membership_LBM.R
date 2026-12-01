@@ -32,27 +32,8 @@ setRefClass("LBM",
                     }
                 }
             } else {
-                fclassif1 <- factor(classif[[1]])
-                classif1 <- as.numeric(fclassif1)
-
-                fclassif2 <- factor(classif[[2]])
-                classif2 <- as.numeric(fclassif2)
-
-                Q1 <- length(levels(fclassif1))
-                Q2 <- length(levels(fclassif2))
-
-                Z1 <<- matrix(0, nrow = length(classif1), ncol = Q1)
-                Z2 <<- matrix(0, nrow = length(classif2), ncol = Q2)
-
-                for (i in seq_along(classif1))
-                {
-                    Z1[i, classif1[i]] <<- 1
-                }
-
-                for (i in seq_along(classif2))
-                {
-                    Z2[i, classif2[i]] <<- 1
-                }
+                Z1 <<- classif_matrix(classif[[1]])
+                Z2 <<- classif_matrix(classif[[2]])
             }
             # TODO Add a check in user function to assert nodes_covariates size, where defined is correct
             if (!is.null(row_covar)) {
@@ -66,13 +47,7 @@ setRefClass("LBM",
             install_membership_alpha_binding(.self, "alpha2", "Z2", "col_covariates", "G")
         },
         digest = function() {
-            digest::digest(
-                list(
-                    order_round_matrix(Z1),
-                    order_round_matrix(Z2)
-                ),
-                algo = "sha256"
-            )
+            init_digest(list(Z1 = Z1, Z2 = Z2))
         },
         show_short = function() {
             paste(ncol(Z1), "row groups,", ncol(Z2), "col groups")
@@ -130,7 +105,7 @@ setRefClass("LBM",
                     {
                         Zn <- as.matrix(Z1[, -k2])
                         Zn[, k1] <- Z1[, k1] + Z1[, k2]
-                        result <- c(result, list(new_membership("LBM", from_cc = list(Z1 = Zn, Z2 = Z2, row_covariates = row_covariates, col_covariates = col_covariates), row_covar = row_covariates, col_covar = col_covariates)))
+                        result <- c(result, list(lbm_init(Zn, Z2, row_covariates, col_covariates)))
                     }
                 }
             }
@@ -142,7 +117,7 @@ setRefClass("LBM",
                     {
                         Zn <- as.matrix(Z2[, -k2])
                         Zn[, k1] <- Z2[, k1] + Z2[, k2]
-                        result <- c(result, list(new_membership("LBM", from_cc = list(Z1 = Z1, Z2 = Zn, row_covariates = row_covariates, col_covariates = col_covariates), row_covar = row_covariates, col_covar = col_covariates)))
+                        result <- c(result, list(lbm_init(Z1, Zn, row_covariates, col_covariates)))
                     }
                 }
             }

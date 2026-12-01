@@ -65,6 +65,35 @@ cc_size <- function(cc)
     if(is.null(cc$Z1)) ncol(cc$Z) else sqrt(ncol(cc$Z1) * ncol(cc$Z2))
 }
 
+# Initializations are the lists given to the C++ (as to_cc() of a membership), not objects
+sbm_init <- function(Z, nodes_covar = NULL)
+{
+    init <- list(Z = Z)
+    if(length(nodes_covar) > 0) init$nodes_covariates <- nodes_covar
+    init
+}
+lbm_init <- function(Z1, Z2, row_covar = NULL, col_covar = NULL)
+{
+    init <- list(Z1 = Z1, Z2 = Z2)
+    if(length(row_covar) > 0) init$row_covariates <- row_covar
+    if(length(col_covar) > 0) init$col_covariates <- col_covar
+    init
+}
+init_digest <- function(init)
+{
+    if(is.null(init$Z1)) digest::digest(order_round_matrix(init$Z), algo = "sha256")
+    else digest::digest(list(order_round_matrix(init$Z1), order_round_matrix(init$Z2)), algo = "sha256")
+}
+
+# indicator matrix of a classification
+classif_matrix <- function(classif)
+{
+    classif <- as.numeric(factor(classif))
+    Z <- matrix(0, nrow = length(classif), ncol = max(classif))
+    Z[cbind(seq_along(classif), classif)] <- 1
+    Z
+}
+
 order_round_matrix <- function(x)
 {
     floor(10*as.matrix(x[,order(colSums(x),decreasing=T)]))

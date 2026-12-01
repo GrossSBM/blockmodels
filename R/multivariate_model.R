@@ -135,7 +135,7 @@ setRefClass("multivariate_model",
                     Z[,q] <- Z[,q]*sub_classif
                     Z[,Q+1] <- Z[,Q+1]*(1-sub_classif)
                     result <- c(result, list(
-                            new_membership(membership_name, from_cc=list(Z=Z), nodes_covar = .self$nodes_covariates[["node"]])
+                            sbm_init(Z, .self$nodes_covariates[["node"]])
                         ))
                 }
                 return(result)
@@ -186,8 +186,7 @@ setRefClass("multivariate_model",
                         Z1[,q] <- Z1[,q]*sub_classif
                         Z1[,Q1+1] <- Z1[,Q1+1]*(1-sub_classif)
                         result <- c(result, list(
-                            new_membership(membership_name, from_cc=list(Z1=Z1,Z2=membership$Z2, row_covariates =.self$nodes_covariates[["row"]],
-                            col_covariates=.self$nodes_covariates[["col"]]))
+                            lbm_init(Z1, membership$Z2, .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
                             ))
                     }
                 }
@@ -212,8 +211,7 @@ setRefClass("multivariate_model",
                         Z2[,q] <- Z2[,q]*sub_classif
                         Z2[,Q2+1] <- Z2[,Q2+1]*(1-sub_classif)
                         result <- c(result, list(
-                            new_membership(membership_name, from_cc=list(Z1=membership$Z1,Z2=Z2, row_covariates=.self$nodes_covariates[["row"]],
-                            col_covariates=.self$nodes_covariates[["col"]]))
+                            lbm_init(membership$Z1, Z2, .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
                             ))
                     }
                 }

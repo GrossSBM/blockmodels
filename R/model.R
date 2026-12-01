@@ -167,18 +167,17 @@ setRefClass("model",
                 if(membership_name=="LBM")
                 {
                     say(1,"Estimation for 2 groups (1+1)")
+                    n <- .self$number_of_nodes()
                     do_with_inits(
-                        list(new_membership(membership_name, network_size = .self$number_of_nodes(), 
-                            row_covar = .self$nodes_covariates[["row"]], 
-                            col_covar = .self$nodes_covariates[["col"]])),
-                            Q = 2, reinitialization_effort = reinitialization_effort)
+                        list(lbm_init(matrix(1, n[1], 1), matrix(1, n[2], 1),
+                                      .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])),
+                        Q = 2, reinitialization_effort = reinitialization_effort)
                 }
                 else
                 {
                     say(1,"Estimation for 1 groups")
                     do_with_inits(
-                        list(new_membership(membership_name, network_size=.self$number_of_nodes(), 
-                            nodes_covar = .self$nodes_covariates[["node"]])),
+                        list(sbm_init(matrix(1, .self$number_of_nodes()[1], 1), .self$nodes_covariates[["node"]])),
                         1,reinitialization_effort)
 
                 }
@@ -316,7 +315,7 @@ setRefClass("model",
 
             tic()
             
-            digests <- vapply(inits, function(init) init$digest(), "")
+            digests <- vapply(inits, init_digest, "")
             filter <- !(digests %in% unlist(digest_already_tried))
 
             toc('estimation_already_tried')            
@@ -491,7 +490,7 @@ setRefClass("model",
             return(ret)
         },
 
-        membership_init_quality = function(inits, digests = vapply(inits, function(init) init$digest(), ""))
+        membership_init_quality = function(inits, digests = vapply(inits, init_digest, ""))
         {
             tic()
 
@@ -519,7 +518,7 @@ setRefClass("model",
                             
 
                             r <- dispatcher(membership_name,
-                                            membership_init$to_cc(),
+                                            membership_init,
                                             model_name,
                                             .self$network_ptr(),
                                             FALSE)
@@ -547,7 +546,7 @@ setRefClass("model",
         {
             return(
                 dispatcher(membership_name,
-                    membership_init$to_cc(),
+                    membership_init,
                     model_name,
                     .self$network_ptr(),
                     TRUE)

@@ -29,14 +29,7 @@ setRefClass("SBM_sym",
             }
             else
             {
-                fclassif <- factor(classif)
-                classif <- as.numeric(fclassif)
-                Q <- length(levels(fclassif))
-                Z <<- matrix(0,nrow=length(classif),ncol=Q)
-                for(i in seq_along(classif))
-                {
-                    Z[i,classif[i]] <<- 1
-                }
+                Z <<- classif_matrix(classif)
             }
             # TODO Add a check in user function to assert nodes_covariates size, where defined is correct
             if (length(nodes_covar) > 0) {
@@ -47,7 +40,7 @@ setRefClass("SBM_sym",
         },
         digest = function()
         {
-            digest::digest(order_round_matrix(Z),algo='sha256')
+            init_digest(list(Z = Z))
         },
         show_short = function()
         {
@@ -99,7 +92,7 @@ setRefClass("SBM_sym",
                 {
                     Z2<-Z[,-k2]
                     Z2[,k1]<-Z[,k1]+Z[,k2]
-                    result <- c(result,list(new_membership('SBM_sym', from_cc=list(Z=Z2), nodes_covar = nodes_covariates)))
+                    result <- c(result,list(sbm_init(Z2, nodes_covariates)))
                 }
             }
             return(result)
