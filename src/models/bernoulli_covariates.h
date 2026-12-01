@@ -832,7 +832,7 @@ template<>
 inline
 double PL(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net)
 {
-    return bc_PL(model, membership.Z1, membership.Z2, net, net.unobsZD); // i != j, as the generic PL
+    return bc_PL(model, membership.Z1, membership.Z2, net, net.unobs);
 }
 
 // dm_ql = Z1_q' R_ql Z2_l, dbeta_k = sum of X_k o G, G = sum over (q, l) of (Z1_q Z2_l') o R_ql
@@ -880,7 +880,7 @@ inline
 vec grad(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net)
 {
     mat dm; vec dbeta;
-    bc_grad(model, membership.Z1, membership.Z2, net, net.unobsZD, dm, dbeta); // i != j, as the generic gradient
+    bc_grad(model, membership.Z1, membership.Z2, net, net.unobs, dm, dbeta);
     return join_cols(vectorise(dm), dbeta);
 }
 
