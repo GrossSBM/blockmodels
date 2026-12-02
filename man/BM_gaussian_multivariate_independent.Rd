@@ -30,6 +30,10 @@ parameters and node membership}
 \item{ncores}{Number of parallel jobs to launch different EM intializations. By default min(detectCores(), 8). This parameter can be changed by accessing the field $ncores of the object. This parameters is used only on Linux. Parallism is disabled on other plateform. (Not working on Windows, not tested on Mac OS, not tested on *BSD.)}
 \item{nodes_covariates}{A list containing the (optional) nodes covariates. For SBM or SBM_sym, the list must contain one element named 'node', a matrix with as many rows as the number of nodes. For the LBM membership type, the list may contain one or two elements, named 'row' or 'col', the elements must be matrices with the number of rows corresponding to the number of nodes for the corresponding type of nodes (row or col). The block proportions of each node are given by a multinomial logistic regression on its covariates: include a column of ones in the matrix to have an intercept. The covariates must not contain missing values.}
 }
+\section{Methods}{\describe{
+\item{\code{$estimate(reinitialization_effort = 1)}}{Estimation: exploration of the numbers of groups (splits and merges of the groups). Can be run again with a higher reinitialization effort.}
+\item{\code{$add_inits(partitions, reinitialization_effort = 1, explore = TRUE)}}{Estimation from given partitions of the nodes: a vector of labels, or a list of them; for LBM, a list (rows, columns) of two vectors, or a list of such lists. The fit from a partition with Q groups (Q1 + Q2 for LBM) replaces the current one if its ICL is higher; the numbers of groups up to Q are explored first if needed. With \code{explore = TRUE}, the exploration is then run again from the new fits.}
+}}
 \examples{\dontrun{
 
 ##

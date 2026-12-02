@@ -44,6 +44,12 @@ $config{'SCALAR_MODEL_ARG_ITEM'} =
 $config{'MULTIVARIATE_MODEL_ARG_ITEM'} = 
     "\\item{adj}{The list of adjacency matrices. All matrices must have the same size. Missing values (\\code{NA}) are not supported for multivariate models.}";
 
+$config{'METHODS_SECTION'} =
+    "\\describe{\n".
+    "\\item{\\code{\$estimate(reinitialization_effort = 1)}}{Estimation: exploration of the numbers of groups (splits and merges of the groups). Can be run again with a higher reinitialization effort.}\n".
+    "\\item{\\code{\$add_inits(partitions, reinitialization_effort = 1, explore = TRUE)}}{Estimation from given partitions of the nodes: a vector of labels, or a list of them; for LBM, a list (rows, columns) of two vectors, or a list of such lists. The fit from a partition with Q groups (Q1 + Q2 for LBM) replaces the current one if its ICL is higher; the numbers of groups up to Q are explored first if needed. With \\code{explore = TRUE}, the exploration is then run again from the new fits.}\n".
+    "}";
+
 $config{'COVARIATES_ARG'} = 'covariates';
 
 $config{'COVARIATES_ARG_ITEM'} =

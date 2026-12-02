@@ -204,6 +204,59 @@ setRefClass("model",
             }
         },
 
+        # runs the EM from the given partitions (vectors of labels; list(rows, columns) for LBM),
+        # keeps each fit if it improves the ICL, then explores again from the new fits
+        add_inits = function(partitions, reinitialization_effort = 1, explore = TRUE)
+        {
+            n <- .self$number_of_nodes()
+            check <- function(p, size, what)
+            {
+                if(!is.atomic(p) || length(p) != size || anyNA(p))
+                    stop("add_inits: each partition of the ", what, " must be a vector of length ",
+                         size, " without missing values.", call. = FALSE)
+                classif_matrix(p)
+            }
+            if(membership_name == "LBM")
+            {
+                if(length(partitions) == 2 && is.atomic(partitions[[1]])) partitions <- list(partitions)
+                inits <- lapply(partitions, function(p)
+                {
+                    if(!is.list(p) || length(p) != 2)
+                        stop("add_inits: each partition must be a list (rows, columns) of two vectors.", call. = FALSE)
+                    lbm_init(check(p[[1]], n[1], "rows"), check(p[[2]], n[2], "columns"),
+                             .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
+                })
+                Qs <- vapply(inits, function(i) ncol(i$Z1) + ncol(i$Z2), 0)
+            }
+            else
+            {
+                if(is.atomic(partitions)) partitions <- list(partitions)
+                inits <- lapply(partitions, function(p)
+                    sbm_init(check(p, n[1], "nodes"), .self$nodes_covariates[["node"]]))
+                Qs <- vapply(inits, function(i) ncol(i$Z), 0)
+            }
+            if(max(Qs) > explore_max)
+                stop("add_inits: a partition has more blocks than explore_max.", call. = FALSE)
+
+            # the models are indexed by Q: explore up to max(Qs) first
+            if(length(ICL) < max(Qs))
+            {
+                old_min <- explore_min
+                explore_min <<- max(old_min, Qs)
+                on.exit(explore_min <<- old_min, add = TRUE)
+                .self$estimate(reinitialization_effort)
+            }
+            for(Q in sort(unique(Qs)))
+            {
+                .self$do_with_inits(inits[Qs == Q], Q, reinitialization_effort)
+            }
+            if(explore)
+            {
+                .self$estimate(reinitialization_effort)
+            }
+            invisible(.self)
+        },
+
         estim_ascend = function(reinitialization_effort,changing_effort)
         {
             
@@ -650,6 +703,8 @@ setRefClass("model",
                 cat("        Estimation methods:\n")
                 cat("            $estimate(reinitalization_effort=1) : to run again estimation with a\n")
                 cat("                                                  higher reinitalization effort\n")
+                cat("            $add_inits(partitions) : to run the estimation from given partitions\n")
+                cat("                                     (list(rows, columns) for LBM), then explore again\n")
                 cat("        Plotting methods:\n")
                 cat("            $plot_obs_pred(Q) : to plot the obeserved and predicted network for Q groups\n")
                 cat("            $plot_parameters(Q) : to plot the model_parameters for Q groups\n")

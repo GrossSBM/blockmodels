@@ -1,5 +1,9 @@
 # blockmodels (development version)
 
+## New features
+
+* New method `$add_inits(partitions)` of the models: runs the estimation from given partitions of the nodes (a vector of labels, or `list(rows, columns)` for LBM, or a list of them), keeps each fit if it improves the ICL, then explores again (splits and merges) from the new fits. It lets packages built on blockmodels (sbm, missSBM) start the estimation from their own clusterings without using the internal methods.
+
 ## Performance
 
 * The estimation is 6 to 40 times faster on our benchmarks, and uses less memory; the selected models are the same:
