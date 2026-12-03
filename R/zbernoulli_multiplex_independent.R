@@ -2,6 +2,9 @@
 BM_bernoulli_multiplex_independent <-
   setRefClass("BM_bernoulli_multiplex_independent",
               contains = "multivariate_model",
+              fields = list(
+                log_layer_n_data = "numeric" # log(observed dyads) of each layer, computed once
+              ),
               methods = list(
                 initialize = function(membership_type,adj,...)
                 {
@@ -10,6 +13,7 @@ BM_bernoulli_multiplex_independent <-
                                    adj = adj,
                                    ...)
                   .self$postinit()
+                  log_layer_n_data <<- vapply(adj, function(a) log(.self$layer_data_number(a)), numeric(1))
                 },
                 accepts_NA = function() { TRUE },
                 model_penalty = function(model)
@@ -18,8 +22,7 @@ BM_bernoulli_multiplex_independent <-
                   # penalty is the sum over the layers of
                   # (number of parameters of the layer) * log(number of observed dyads of the layer)
                   n_parameters_per_layer <- model$n_parameters / length(adj)
-                  sum(vapply(adj, function(a) n_parameters_per_layer * log(.self$layer_data_number(a)),
-                             numeric(1)))
+                  sum(n_parameters_per_layer * log_layer_n_data)
                 },
                 layer_data_number = function(a)
                 {
