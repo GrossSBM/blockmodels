@@ -1,3 +1,8 @@
+// BFGS models: approximation of the Hessian kept from one M step to the next
+struct bfgs_model
+{
+    mat bfgs_hessian;
+};
 
 template<class model_type, class network_type>
 inline
@@ -44,21 +49,33 @@ void e_fixed_step(LBM & membership, model_type & model, network_type &net, mat &
                 }
 }
 
+// PL, and its gradient in g when the model computes both at once (with_grad)
+template<class model_type, class membership_type, class network_type>
+inline
+double PL_maybe_grad(model_type & model, membership_type & membership, network_type & net, vec & g, bool & with_grad)
+{
+    with_grad = false;
+    return PL(model, membership, net);
+}
+
 template<class membership_type, class model_type, class network_type>
 inline
 double m_step(membership_type & membership, model_type & model, network_type & net)
 {
 
-    mat pseudo_hessian(model.n_parameters,model.n_parameters);
-    pseudo_hessian.eye();
+    // warm start from the previous M step, back to the identity once if it fails
+    bool identity = model.bfgs_hessian.n_rows != model.n_parameters;
+    mat pseudo_hessian = identity ? eye<mat>(model.n_parameters, model.n_parameters) : model.bfgs_hessian;
 
     /* Be carreful
      * The gradient is the gradient of the opposite liklihood
      * The hessian is the hessian of the opposite liklihood
      */
 
-    vec gradient = - grad(model,membership, net);
-    double value = - PL(model,membership, net);
+    vec gradient;
+    bool with_grad;
+    double value = - PL_maybe_grad(model, membership, net, gradient, with_grad);
+    gradient = with_grad ? vec(-gradient) : vec(-grad(model, membership, net));
     #ifdef DEBUG_M
     fprintf(stderr,"M numerical optim: %f\n",value);
     gradient.print("gradient:");
@@ -80,7 +97,11 @@ double m_step(membership_type & membership, model_type & model, network_type & n
         double D_direction = mat(direction.t()*gradient)(0);
         
         if(D_direction>=0)
-            break;
+        {
+            if(identity) break;
+            pseudo_hessian.eye(); identity = true;
+            continue;
+        }
 
         #ifdef DEBUG_M
         direction.print("direction:");
@@ -88,29 +109,40 @@ double m_step(membership_type & membership, model_type & model, network_type & n
 
         double a=1.99 * maximum_step_in_direction(membership,model,net,direction);
         double new_value=0;
+        model_type model_added = model;
+        vec new_gradient;
 
         unsigned int line_search_iteration_counter = 0;
         do
         {
             line_search_iteration_counter++;
             a *= .5;
-            model_type model_added = copy_and_add(model,membership,a*direction);
-            new_value = - PL(model_added,membership, net);
+            model_added = copy_and_add(model,membership,a*direction);
+            new_value = - PL_maybe_grad(model_added, membership, net, new_gradient, with_grad);
             #ifdef DEBUG_M
             fprintf(stderr,"line search: a=%f\tvalue=%f\told_value=%f\tobj=%f\n",a,new_value,value,value+.25*a*D_direction);
             #endif
-        } while(new_value-value > .25 * a * D_direction && line_search_iteration_counter < LINE_SEARCH_ITER_MAX);
+        } while((new_value-value > .25 * a * D_direction || !std::isfinite(new_value)) // NaN: step too large
+                && line_search_iteration_counter < LINE_SEARCH_ITER_MAX);
 
         if(line_search_iteration_counter == LINE_SEARCH_ITER_MAX)
-            break;
+        {
+            if(identity) break;
+            pseudo_hessian.eye(); identity = true;
+            continue;
+        }
 
-        model = copy_and_add(model,membership,a*direction);
-
-        vec new_gradient = - grad(model,membership, net);
+        model = model_added;
+        new_gradient = with_grad ? vec(-new_gradient) : vec(-grad(model, membership, net));
         vec diff_grad = new_gradient-gradient;
 
-        pseudo_hessian += diff_grad*diff_grad.t()/(a*mat(diff_grad.t()*direction)(0))
-                          - (pseudo_hessian*direction*direction.t()*pseudo_hessian)/mat(direction.t()*pseudo_hessian*direction)(0);
+        double ys = a*mat(diff_grad.t()*direction)(0);
+        if(ys > 0) // curvature condition, keeps the approximation positive definite
+        {
+            pseudo_hessian += diff_grad*diff_grad.t()/ys
+                              - (pseudo_hessian*direction*direction.t()*pseudo_hessian)/mat(direction.t()*pseudo_hessian*direction)(0);
+            identity = false;
+        }
 
         gain = value-new_value;
         gradient = new_gradient;
@@ -122,6 +154,7 @@ double m_step(membership_type & membership, model_type & model, network_type & n
 
     } while( (gain > TOL_M || bfgs_iteration_counter < BFGS_ITER_MIN) && bfgs_iteration_counter < BFGS_ITER_MAX);
 
+    model.bfgs_hessian = pseudo_hessian;
     return -value; /* value is the opposite of the pseudo likelihood */
 }
 

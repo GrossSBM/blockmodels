@@ -3,51 +3,17 @@ class poisson
 {
     public:
 
-    class network
+    class network : public scalar_network
     {
         public:
-        mat adj; // adjacency matrix
-        
-        mat maskNA;
-
-        // precalculated matrices for SBM
-        mat adjZD;
-        mat adjZDt;
-        mat MonesZD;
-
-        // precalculated matrices for LBM
-        mat Mones;
-        mat Monest;
-        mat adjt;
-
-        // precalculated value for liklihood
-        double accu_log_fact_XZD;
-        double accu_log_fact_X;
-
-
-        network(Rcpp::List & network_from_R)
-        {
-            mat adj_orig = network_from_R["adjacency"];
-
-            maskNA = compute_mask(adj_orig);
-
-
-            adj = replace_missing_values(adj_orig) % maskNA; // Replace NAs to perform computation and apply mask
-            adjt = adj.t();
-            Mones = maskNA;// The NA are zeros there ones<mat>(adj.n_rows,adj.n_cols);
-            Monest = Mones.t();
-            adjZD = fill_diag(adj,0); // We work on masked matrix
-            adjZDt = adjZD.t();
-            MonesZD = fill_diag(Mones,0); // We work on the ones ie the non NA data
-
-            accu_log_fact(adj,accu_log_fact_X,accu_log_fact_XZD);
-
-        }
+        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"]), true) {}
     };
 
     /* parameters */
     unsigned int n_parameters;
     mat lambda;
+
+    scalar_products prod;
 
     poisson(SBM & membership, poisson::network & net)
     {
@@ -82,91 +48,71 @@ template<>
 inline
 void e_fixed_step(SBM & membership, poisson & model, poisson::network & net, mat & lZ)
 {
-    lZ+= net.adjZD * membership.Z * log(model.lambda).t()
-       - net.MonesZD * membership.Z * model.lambda.t()
-       + net.adjZDt * membership.Z * log(model.lambda)
-       - net.MonesZD * membership.Z * model.lambda;
+    model.prod.update_sbm(net, membership.Z);
+    const scalar_products & p = model.prod;
+    lZ+= p.AZ * log(model.lambda).t()
+       - p.MZ * model.lambda.t()
+       + p.AtZ * log(model.lambda)
+       - p.MtZ * model.lambda;
 }
 
 template<>
 inline
 void e_fixed_step(SBM_sym & membership, poisson & model, poisson::network & net, mat & lZ)
 {
-    lZ+= net.adjZD * membership.Z * log(model.lambda).t()
-       - net.MonesZD * membership.Z * model.lambda.t();
+    model.prod.update_sym(net, membership.Z);
+    const scalar_products & p = model.prod;
+    lZ+= p.AZ * log(model.lambda).t()
+       - p.MZ * model.lambda.t();
 }
 
 template<>
 inline
 void e_fixed_step(LBM & membership, poisson & model, poisson::network & net, mat & lZ1, mat & lZ2)
 {
-    lZ1 += net.adj * membership.Z2 * log(model.lambda).t()
-         - net.Mones * membership.Z2 * model.lambda.t();
-    lZ2 += net.adjt * membership.Z1 * log(model.lambda)
-         - net.Monest * membership.Z1 * model.lambda;
+    model.prod.update_lbm(net, membership.Z1, membership.Z2);
+    const scalar_products & p = model.prod;
+    lZ1 += p.AZ * log(model.lambda).t()
+         - p.MZ * model.lambda.t();
+    lZ2 += p.AtZ * log(model.lambda)
+         - p.MtZ * model.lambda;
+}
+
+// M step shared by SBM, SBM_sym and LBM
+inline
+double poisson_m_step(const mat & Zr, poisson & model, double accu_log_fact)
+{
+    mat ZtAZ = Zr.t() * model.prod.AZ;
+    mat ZtMZ = Zr.t() * model.prod.MZ;
+    model.lambda = ZtAZ / ZtMZ;
+
+    return
+        (
+            accu( - (model.lambda % ZtMZ) + (log(model.lambda) % ZtAZ) )
+            - accu_log_fact
+        );
 }
 
 template<>
 inline
 double m_step(SBM & membership, poisson & model, poisson::network & net)
 {
-    model.lambda = (membership.Z.t() * net.adjZD * membership.Z)
-                    /
-                   (membership.Z.t() * net.MonesZD * membership.Z);
-
-    return
-        (
-            accu(
-                
-                    -(
-                        model.lambda 
-                        % 
-                        (membership.Z.t() * net.MonesZD * membership.Z)
-                    )
-                    +
-                    (
-                        log(model.lambda)
-                        %
-                        (membership.Z.t() * net.adjZD * membership.Z)
-                    )
-                )
-            - net.accu_log_fact_X
-        );
+    model.prod.update_sbm(net, membership.Z);
+    return poisson_m_step(membership.Z, model, net.sum_log_factZD);
 }
 
 template<>
 inline
 double m_step(SBM_sym & membership, poisson & model, poisson::network & net)
 {
-    return m_step<SBM>(membership,model,net)/2;
+    model.prod.update_sym(net, membership.Z);
+    return poisson_m_step(membership.Z, model, net.sum_log_factZD)/2;
 }
 
 template<>
 inline
 double m_step(LBM & membership, poisson & model, poisson::network & net)
 {
-    model.lambda = (membership.Z1.t() * net.adj * membership.Z2)
-                    /
-                   (membership.Z1.t() * net.Mones * membership.Z2);
-
-    return
-        (
-            accu(
-                
-                    -(
-                        model.lambda 
-                        % 
-                        (membership.Z1.t() * net.Mones * membership.Z2)
-                    )
-                    +
-                    (
-                        log(model.lambda)
-                        %
-                        (membership.Z1.t() * net.adj * membership.Z2)
-                    )
-                )
-            - net.accu_log_fact_X
-        );
+    model.prod.update_lbm(net, membership.Z1, membership.Z2);
+    return poisson_m_step(membership.Z1, model, net.sum_log_fact);
 }
-
-

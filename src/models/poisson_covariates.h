@@ -6,53 +6,14 @@
  * any confusion
  */
 
-class poisson_covariates
+class poisson_covariates : public bfgs_model
 {
     public:
 
-    class network
+    class network : public covariates_network
     {
         public:
-         
-        mat adj; // adjacency matrix
-        mat maskNA;
-        cube covariates; // cube of covariates, two first dimention have the
-                         // same size than the ajacency matrix, the 3rd is the
-                         // index of covariate.
-
-        // precomputed matrix
-        mat Mones;
-        mat adjZD;
-        mat adjZDt;
-        mat MonesZD;
-        mat adjt;
-
-        // precomuted values for the liklihood
-        double accu_log_fact_XZD;
-        double accu_log_fact_X;
-
-        network(Rcpp::List & network_from_R)
-        {
-            mat adj_orig = Rcpp::as<mat>(network_from_R["adjacency"]);
-
-            maskNA = compute_mask(adj_orig);
-
-
-            adj = replace_missing_values(adj_orig) % maskNA; // Replacing the missing values and applying mask (results in zeroes anyways but kept for ensuring correct masking) 
-            Rcpp::List covariates_list = network_from_R["covariates"];
-
-            covariates.set_size(adj.n_rows,adj.n_cols,covariates_list.size());
-            for(int k=0; k<covariates_list.size(); k++)
-                covariates.slice(k) = Rcpp::as<mat>(covariates_list[k]);
-
-            // precomputation
-            Mones = maskNA;//ones<mat>(adj.n_rows,adj.n_cols);
-            adjZD = fill_diag(adj,0);
-            adjZDt = adjZD.t();
-            MonesZD = fill_diag(Mones,0);
-            accu_log_fact(adj,accu_log_fact_X,accu_log_fact_XZD);
-            adjt = adj.t();
-        }
+        network(Rcpp::List & network_from_R) : covariates_network(network_from_R, true) {}
     };
 
     // parameters
@@ -65,10 +26,9 @@ class poisson_covariates
 
     poisson_covariates(SBM & membership, poisson_covariates::network & net)
     {
-        lambda = (membership.Z.t() * net.adjZD * membership.Z)
-                  /
-                 (membership.Z.t() * net.MonesZD * membership.Z);
-        
+        const mat & Z = membership.Z;
+        lambda = (Z.t() * net.AZ(Z, true, false)) / net.ZtMZ(Z, Z, true);
+
         beta.set_size(net.covariates.n_slices);
         beta.fill(0);
 
@@ -78,29 +38,24 @@ class poisson_covariates
     
     poisson_covariates(SBM_sym & membership, poisson_covariates::network & net)
     {
-        lambda = (membership.Z.t() * net.adjZD * membership.Z)
-                  /
-                 (membership.Z.t() * net.MonesZD * membership.Z);
-        
+        const mat & Z = membership.Z;
+        lambda = (Z.t() * net.AZ(Z, true, false)) / net.ZtMZ(Z, Z, true);
+
         beta.set_size(net.covariates.n_slices);
         beta.fill(0);
 
         n_parameters = lambda.n_rows*(lambda.n_rows+1)/2 + beta.n_elem;
-
         symmetric = true;
     }
     
     poisson_covariates(LBM & membership, poisson_covariates::network & net)
     {
-        lambda = (membership.Z1.t() * net.adj * membership.Z2)
-                  /
-                 (membership.Z1.t() * net.Mones * membership.Z2);
-        
+        lambda = (membership.Z1.t() * net.AZ(membership.Z2, false, false)) / net.ZtMZ(membership.Z1, membership.Z2, false);
+
         beta.set_size(net.covariates.n_slices);
         beta.fill(0);
 
         n_parameters = lambda.n_rows * lambda.n_cols + net.covariates.n_slices;
-
         symmetric = false;
     }
 
@@ -121,199 +76,6 @@ class poisson_covariates
     poisson_covariates(SBM_sym &, const vec &);
     poisson_covariates(LBM &, const vec &);
 };
-
-
-
-
-
-/* Function for the model.
- */
-
-/******************************************************************************
- *
- * Notations :
- *
- * i a row node
- * j a col node
- * q a row class
- * l a col class
- *
- * (for SBM there are no distinctions between row and col nodes and classes)
- *
- * f(i,j,q,l) the prob or density of the variable
- * X_{ij} conditionnally to i belong to class q and j to class l
- *
- * logf(i,j,q,l) is a quicker way to write log(f(i,j,q,l))
- *
- ******************************************************************************/
-
-
-/* models usefull function
- */
-
-
-
-template<>
-inline
-void e_fixed_step(SBM & membership,
-                  poisson_covariates & model,
-                  poisson_covariates::network & net,
-                  mat & lZ)
-{
-    mat eBZD = fill_diag( exp(compute_B(model.beta,net.covariates)), 0);
-
-    lZ += -eBZD * membership.Z * model.lambda.t()
-          +net.adjZD * membership.Z * log(model.lambda).t()
-          -eBZD.t() * membership.Z * model.lambda
-          +net.adjZDt * membership.Z * log(model.lambda);
-}
-
-
-
-template<>
-inline
-void e_fixed_step(SBM_sym & membership,
-                  poisson_covariates & model,
-                  poisson_covariates::network & net,
-                  mat & lZ)
-{
-    mat eBZD = fill_diag( exp(compute_B(model.beta,net.covariates)), 0);
-
-    lZ += -eBZD * membership.Z * model.lambda
-          +net.adjZD * membership.Z * log(model.lambda);
-}
-
-
-
-template<>
-inline
-void e_fixed_step(LBM & membership,
-                  poisson_covariates & model,
-                  poisson_covariates::network & net,
-                  mat & lZ1,
-                  mat & lZ2)
-{
-    mat eB = exp(compute_B(model.beta,net.covariates));
-
-    lZ1 += -eB * membership.Z2 * model.lambda.t()
-           +net.adj * membership.Z2 * log(model.lambda).t();
-
-    lZ2 += -eB.t() * membership.Z1 * model.lambda
-           + net.adjt * membership.Z1 * log(model.lambda);
-}
-
-
-/* If you have defined m_step(SBM &, poisson_covariates &, poisson_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of SBM, use it.
- *
- * See poisson_covariate for example.
- */
-
-template<>
-inline
-double PL(poisson_covariates & model,
-          SBM & membership,
-          poisson_covariates::network & net)
-{
-    mat B = compute_B(model.beta,net.covariates);
-    mat BZD = fill_diag(B,0);
-    mat eBZD = fill_diag(exp(B),0);
-
-    return(
-        accu(
-                -
-                model.lambda
-                %
-                ( membership.Z.t() * eBZD * membership.Z )
-            +
-                log(model.lambda)
-                %
-                ( membership.Z.t() * net.adjZD * membership.Z )
-            )
-        +
-        accu( net.adj%B )
-        - net.accu_log_fact_X
-        );
-    
-}
-
-
-
-
-template<>
-inline
-double PL(poisson_covariates & model,
-          SBM_sym & membership,
-          poisson_covariates::network & net)
-{
-    mat B = compute_B(model.beta,net.covariates);
-    mat BZD = fill_diag(B,0);
-    mat eBZD = fill_diag(exp(B),0);
-
-    return((
-        accu(
-                -
-                model.lambda
-                %
-                ( membership.Z.t() * eBZD * membership.Z )
-            +
-                log(model.lambda)
-                %
-                ( membership.Z.t() * net.adjZD * membership.Z )
-            )
-        +
-        accu( net.adj%B )
-        - net.accu_log_fact_X
-        ) /2 );
-    
-}
-
-
-
-
-/* If you have defined m_step(LBM &, poisson_covariates &, poisson_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of LBM, use it.
- *
- * See poisson_covariate for example.
- */
-
-template<>
-inline
-double PL(poisson_covariates & model,
-          LBM & membership,
-          poisson_covariates::network & net)
-{
-    mat B = compute_B(model.beta,net.covariates);
-
-    return(
-        accu(
-                -
-                model.lambda
-                %
-                ( membership.Z1.t() * exp(B) * membership.Z2 )
-            +
-                log(model.lambda)
-                %
-                ( membership.Z1.t() * net.adj * membership.Z2 )
-            )
-        +
-        accu( net.adj%B )
-        - net.accu_log_fact_X
-        );
-}
-
 
 
 
@@ -346,7 +108,6 @@ vec poisson_covariates::to_vector()
 
 
 
-
 /* If m_step(SBM &, poisson_covariates &, poisson_covariates::network) is not defined
  * Then
  *     Usefull, Mandatory
@@ -368,7 +129,6 @@ poisson_covariates::poisson_covariates(SBM & membership, const vec & vectorized)
     n_parameters = vectorized.n_elem;
     symmetric = false;
 }
-
 
 
 
@@ -405,7 +165,6 @@ poisson_covariates::poisson_covariates(LBM & membership, const vec & vectorized)
     n_parameters = vectorized.n_elem;
     symmetric=false;
 }
-
 
 
 
@@ -454,116 +213,6 @@ double maximum_step_in_direction(membership_type & membership, poisson_covariate
 
 
 
-
-/* If you have defined m_step(SBM &, poisson_covariates &, poisson_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of SBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-template<>
-inline
-vec grad(poisson_covariates & model,
-         SBM & membership,
-         poisson_covariates::network & net)
-{
-    mat B = compute_B(model.beta,net.covariates);
-    mat eBZD=fill_diag(exp(B),0);
-
-    mat dPLodlambda = -membership.Z.t() * eBZD * membership.Z
-                      + (membership.Z.t() * net.adjZD * membership.Z) / model.lambda;
-
-    mat coef = net.adjZD - ((membership.Z * model.lambda * membership.Z.t()) % eBZD);
-
-    vec dPLodbeta(model.beta.n_elem);
-
-    for(unsigned int k=0;k<dPLodbeta.n_elem;k++)
-        dPLodbeta(k) = accu(coef % net.covariates.slice(k));
-
-    vec out(model.n_parameters);
-    out.subvec(0,dPLodlambda.n_elem-1) = reshape(dPLodlambda,dPLodlambda.n_elem,1);
-    out.subvec(dPLodlambda.n_elem,model.n_parameters-1) = dPLodbeta;
-    return(out);
-}
-
-
-
-template<>
-inline
-vec grad(poisson_covariates & model,
-         SBM_sym & membership,
-         poisson_covariates::network & net)
-{
-    mat B = compute_B(model.beta,net.covariates);
-    mat eBZD=fill_diag(exp(B),0);
-
-    mat dPLodlambda = -membership.Z.t() * eBZD * membership.Z
-                      + (membership.Z.t() * net.adjZD * membership.Z) / model.lambda;
-
-    mat coef = net.adjZD - ((membership.Z * model.lambda * membership.Z.t()) % eBZD);
-
-    vec dPLodbeta(model.beta.n_elem);
-
-    for(unsigned int k=0;k<dPLodbeta.n_elem;k++)
-        dPLodbeta(k) = accu(coef % net.covariates.slice(k));
-
-    vec out(model.n_parameters);
-    unsigned int Q = model.lambda.n_rows;
-    out.subvec(0,Q*(Q+1)/2-1) = vech(dPLodlambda)/2;
-    out.subvec(Q*(Q+1)/2,model.n_parameters-1) = dPLodbeta/2;
-    return(out);
-}
-
-
-
-
-/* If you have defined m_step(LBM &, poisson_covariates &, poisson_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of LBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-template<>
-inline
-vec grad(poisson_covariates & model,
-         LBM & membership,
-         poisson_covariates::network & net)
-{
-    mat B = compute_B(model.beta,net.covariates);
-    mat eB=exp(B);
-
-    mat dPLodlambda = -membership.Z1.t() * eB * membership.Z2
-                      + (membership.Z1.t() * net.adj * membership.Z2) / model.lambda;
-
-    mat coef = net.adj - ((membership.Z1 * model.lambda * membership.Z2.t()) % eB);
-
-    vec dPLodbeta(model.beta.n_elem);
-
-    for(unsigned int k=0;k<dPLodbeta.n_elem;k++)
-        dPLodbeta(k) = accu(coef % net.covariates.slice(k));
-
-    vec out(model.n_parameters);
-    out.subvec(0,dPLodlambda.n_elem-1) = reshape(dPLodlambda,dPLodlambda.n_elem,1);
-    out.subvec(dPLodlambda.n_elem,model.n_parameters-1) = dPLodbeta;
-    return(out);
-}
-
-
-
-
-
 /* If one of the following specialization
  *     - grad(poisson_covariates &, LBM &, poisson_covariates::network)
  *     - grad(poisson_covariates &, SBM &, poisson_covariates::network)
@@ -586,7 +235,6 @@ vec grad(poisson_covariates & model,
 //               unsigned int l)
 // {
 // }
-
 
 
 
@@ -624,7 +272,6 @@ vec grad(poisson_covariates & model,
 
 
 
-
 /* If one of the following specialization
  *     - PL(poisson_covariates &, SBM &, poisson_covariates::network)
  *     - PL(poisson_covariates &, LBM &, poisson_covariates::network)
@@ -646,3 +293,107 @@ vec grad(poisson_covariates & model,
 //             unsigned int l)
 // {
 // }
+
+
+
+// E = exp(B) o M (diagonal excluded for SBM), B = sum_k beta_k X_k
+inline
+mat pc_expB(poisson_covariates & model, poisson_covariates::network & net, bool zd)
+{
+    mat E = exp(compute_B(model.beta, net.covariates));
+    net.mask_out(E, zd);
+    return E;
+}
+
+template<>
+inline
+void e_fixed_step(SBM & membership, poisson_covariates & model, poisson_covariates::network & net, mat & lZ)
+{
+    const mat & Z = membership.Z;
+    mat E = pc_expB(model, net, true);
+    lZ += -E * Z * model.lambda.t()
+          + net.AZ(Z, true, false) * log(model.lambda).t()
+          - E.t() * Z * model.lambda
+          + net.AZ(Z, true, true) * log(model.lambda);
+}
+
+template<>
+inline
+void e_fixed_step(SBM_sym & membership, poisson_covariates & model, poisson_covariates::network & net, mat & lZ)
+{
+    const mat & Z = membership.Z;
+    mat E = pc_expB(model, net, true);
+    lZ += -E * Z * model.lambda
+          + net.AZ(Z, true, false) * log(model.lambda);
+}
+
+template<>
+inline
+void e_fixed_step(LBM & membership, poisson_covariates & model, poisson_covariates::network & net, mat & lZ1, mat & lZ2)
+{
+    mat E = pc_expB(model, net, false);
+    lZ1 += -E * membership.Z2 * model.lambda.t()
+           + net.AZ(membership.Z2, false, false) * log(model.lambda).t();
+    lZ2 += -E.t() * membership.Z1 * model.lambda
+           + net.AZ(membership.Z1, false, true) * log(model.lambda);
+}
+
+// PL and, if with_grad, its derivatives in lambda and beta (Za' A Zb and <A,B> without n x n work)
+inline
+double pc_eval(poisson_covariates & model, poisson_covariates::network & net, const mat & Za, const mat & Zb,
+               bool zd, bool with_grad, mat & dlambda, vec & dbeta)
+{
+    net.update(Za, Zb, zd);
+    mat E = pc_expB(model, net, zd);
+    mat ZEZ = Za.t() * E * Zb;
+    double value = accu(- model.lambda % ZEZ + log(model.lambda) % net.ZAZ)
+                   + dot(model.beta, net.AX[zd])
+                   - (zd ? net.sum_log_factZD : net.sum_log_fact);
+    if(with_grad)
+    {
+        dlambda = - ZEZ + net.ZAZ / model.lambda;
+        mat F = (Za * model.lambda * Zb.t()) % E;
+        dbeta.set_size(model.beta.n_elem);
+        for(unsigned int k=0; k<dbeta.n_elem; k++)
+            dbeta(k) = net.AX[zd](k) - accu(F % net.covariates.slice(k));
+    }
+    return value;
+}
+
+// PL and its gradient for each membership
+inline
+double pc_eval(poisson_covariates & model, SBM & membership, poisson_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dlambda; vec dbeta;
+    double value = pc_eval(model, net, membership.Z, membership.Z, true, with_grad, dlambda, dbeta);
+    if(with_grad) g = join_cols(vectorise(dlambda), dbeta);
+    return value;
+}
+
+inline
+double pc_eval(poisson_covariates & model, SBM_sym & membership, poisson_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dlambda; vec dbeta;
+    double value = pc_eval(model, net, membership.Z, membership.Z, true, with_grad, dlambda, dbeta);
+    if(with_grad) g = join_cols(vech(dlambda), dbeta) / 2;
+    return value / 2;
+}
+
+inline
+double pc_eval(poisson_covariates & model, LBM & membership, poisson_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dlambda; vec dbeta;
+    double value = pc_eval(model, net, membership.Z1, membership.Z2, false, with_grad, dlambda, dbeta);
+    if(with_grad) g = join_cols(vectorise(dlambda), dbeta);
+    return value;
+}
+
+#define PC_PL_GRAD(membership_type) \
+template<> inline double PL(poisson_covariates & model, membership_type & membership, poisson_covariates::network & net) \
+{ vec g; return pc_eval(model, membership, net, false, g); } \
+template<> inline vec grad(poisson_covariates & model, membership_type & membership, poisson_covariates::network & net) \
+{ vec g; pc_eval(model, membership, net, true, g); return g; }
+PC_PL_GRAD(SBM)
+PC_PL_GRAD(SBM_sym)
+PC_PL_GRAD(LBM)
+#undef PC_PL_GRAD

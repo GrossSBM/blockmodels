@@ -28,12 +28,8 @@ struct LBM
         mat origZ2 = membership_from_R["Z2"];
         Z1 = origZ1;
         Z2 = origZ2;
-        double tol1 = TOL_P / Z1.n_rows;
-        double tol2 = TOL_P / Z2.n_rows;
-        boundaries(Z1, tol1, 1 - tol1);
-        boundaries(Z2, tol2, 1 - tol2);
-        Z1 /= repmat(sum(Z1, 1), 1, Z1.n_cols);
-        Z2 /= repmat(sum(Z2, 1), 1, Z2.n_cols);
+        project_rows(Z1);
+        project_rows(Z2);
         alpha1 = sum(Z1, 0) / Z1.n_rows;
         alpha2 = sum(Z2, 0) / Z2.n_rows;
 

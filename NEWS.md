@@ -1,7 +1,33 @@
 # blockmodels (development version)
 
-## Bug fixes
+## New features
 
+* New model `BM_bernoulli_multiplex_independent` for multiplex binary networks whose layers are independent given the blocks: one connectivity matrix per layer (`model_parameters[[Q]]$pi` is a list with one matrix per layer), with no interaction between the layers, as opposed to `BM_bernoulli_multiplex` which models the joint distribution of the layers. Available for SBM, SBM_sym and LBM memberships.
+* `BM_bernoulli_multiplex_independent` handles missing values (`NA`) in the adjacency matrices, as the scalar models do: each layer has its own mask of observed entries, so a dyad missing on some layers only still contributes through its observed layers (missing at random assumption). The penalty of the connectivity parameters in the ICL is the sum over the layers of (number of parameters of the layer) × log(number of observed dyads in the layer); without missing values it is the same as before. The other multivariate models (`BM_bernoulli_multiplex`, gaussian multivariate) still reject `NA` with an explicit error.
+* New method `$add_inits(partitions)` of the models: runs the estimation from given partitions of the nodes (a vector of labels, or `list(rows, columns)` for LBM, or a list of them), keeps each fit if it improves the ICL, then explores again (splits and merges) from the new fits. It lets packages built on blockmodels (sbm, missSBM) start the estimation from their own clusterings without using the internal methods.
+
+## Performance
+
+* The estimation is 6 to 40 times faster on our benchmarks, and uses less memory; the selected models are the same:
+  - the EM stops on a relative tolerance (1e-8 times the criterion, at most 1000 iterations) and is accelerated by SQUAREM, so the ICLs may differ slightly from the previous versions;
+  - the network is stored once and shared by the workers, without the copies and matrices of ones it used to keep (as a sparse matrix for sparse scalar networks); for instance, the memory of `BM_bernoulli_multiplex` is halved;
+  - the models with covariates on the edges are faster: the M step of `BM_gaussian_covariates` no longer depends on the number of nodes, and those of the other models are several times faster;
+  - the spectral initialization of large networks computes only the leading eigenvectors (new dependency: RSpectra);
+  - less overhead on the R side, which dominated for small networks (2 to 3 times faster for a few dozens of nodes).
+* `ncores` defaults to `min(detectCores(), 8)`. When RhpcBLASctl is installed, the BLAS runs on one thread during the estimation.
+
+## Bug fixes that change the results
+* `BM_bernoulli_covariates`, `BM_bernoulli_covariates_fast` and `BM_poisson_covariates` now ignore the missing dyads (`NA`), as announced in 1.2.1.
+* `BM_poisson`, `BM_gaussian` and `BM_gaussian_covariates`, directed SBM with missing values that are not symmetric: fixed E step.
+* `BM_bernoulli_covariates` with LBM: the dyads (i, i) were left out.
+* `BM_gaussian_multivariate` with LBM: the likelihood (hence the ICL) left out part of the dyads (i, i); the estimates are unchanged.
+* `BM_poisson` with SBM and SBM_sym: the likelihood no longer includes the term log(X_ii!) of the diagonal, which the model ignores (the ICLs change by a constant when the diagonal is not null).
+* Covariate models: fixed gradients of the M step (`BM_bernoulli_covariates_fast` and `BM_gaussian_covariates` with SBM_sym, `BM_poisson_covariates` with SBM and SBM_sym).
+* `BM_gaussian_multivariate`: the number of parameters used in the ICL penalty counted `L^2` parameters for the `L x L` covariance matrix `Sigma` of the layers. Since `Sigma` is symmetric, it has `L(L+1)/2` free parameters, which is now what is counted. This changes the ICL values (when `L >= 2`) and may change the selected number of blocks.
+* Multivariate models (`BM_bernoulli_multiplex`, `BM_bernoulli_multiplex_independent`, `BM_gaussian_multivariate`, `BM_gaussian_multivariate_independent`, `BM_gaussian_multivariate_independent_homoscedastic`): the ICL penalty on the connectivity parameters used `log(L * n(n-1))` (`log(L * n1 * n2)` for LBM, `log(L * n(n-1)/2)` for SBM_sym), where `L` is the number of layers. The number of observations is the number of dyads, each one carrying a vector of `L` values, so the penalty now uses `log(n(n-1))` (resp. `log(n1 * n2)`, `log(n(n-1)/2)`). This changes the ICL values and may change the selected number of blocks.
+
+## Bug fixes
+* Covariate models: the estimation could fail in `solve()` when the line search of the M step reached a non-finite criterion.
 * `BM_bernoulli_multiplex`: the estimation failed ("attempt to select less than one element in get1index") when a combination of values over the layers (for instance `01` for two layers) was never observed in the network: its estimated probability was 0 and `0 * log(0)` gave `NaN` likelihoods and ICLs. The combinations which are never observed now have a probability of 0 and are skipped in the E and M steps. This happens for instance when a layer is included in another one, or when two layers are identical.
 
 # blockmodels 1.2.1

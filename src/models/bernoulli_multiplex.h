@@ -13,86 +13,53 @@ class bernoulli_multiplex
     class network
     {
         public:
-        /* Here you should put all the variable which define the network
-         * for scalar model, a mat field is good choice.
-         * See bernoulli, poisson model for example.
-         *
-         * Covariates must also stocked here.
-         * See poisson_covariates model for example
-         *cube n*n*d where d is the number of multiplex compounant
-         */
-         cube adj;
-         
-
-
-        /* Here you should add all precomputed values which depends only on the
-         * network usefull in various functions, to avoid computing these value
-         * many time.
-         */
-
-
-         mat MonesZD;
-         mat Mones;
-         field<mat> adj_indicator;
-         field<mat> adj_indicatorZD;
-         // present(k) is false when the k-th combination of values over the
-         // layers is never observed: its probability is then 0 and it is
-         // skipped in the E and M steps (0 * log(0) would give NaN).
-         // presentZD: the same without the diagonal (SBM and SBM_sym)
-         uvec present;
-         uvec presentZD;
-
+        unsigned int n_layers;
+        // indicator of each combination of values over the layers, and its diagonal
+        field<mat> adj_indicator;
+        field<vec> indicator_diag;
+        // present(k) is false when the k-th combination of values over the
+        // layers is never observed: its probability is then 0 and it is
+        // skipped in the E and M steps (0 * log(0) would give NaN).
+        // presentZD: the same without the diagonal (SBM and SBM_sym)
+        uvec present;
+        uvec presentZD;
 
         network(Rcpp::List & network_from_R)
         {
-            /* Here you must define how initialize the fields describing the
-             * network. Precomputed value must be computed here.
-             * See bernoulli, poisson or poisson_covariates for example.
-             *
-             * For scalar network, the provided list have a adjacency field
-             * which contains the adjacency matrix.
-             * For scalar network with covariates vectors on edges (existent or
-             * not), the provided list have a covariates field which contain a
-             * list of matrices. This matrices have the same size than the
-             * adjacency matrix, and the i-th matrix is the matrix of the i-th
-             * covariate on all edges.
-             */
             Rcpp::List adj_list = network_from_R["adjacency"];
-            mat first_mat = Rcpp::as<mat>( adj_list[0] );
-            adj.set_size(first_mat.n_rows, first_mat.n_cols, adj_list.size());
-            for(int k=0; k<adj_list.size(); k++)
-                adj.slice(k) = Rcpp::as<mat>(adj_list[k]);
+            n_layers = adj_list.size();
+            std::vector<mat> adj(n_layers);
+            for(unsigned int s=0; s<n_layers; s++)
+                adj[s] = Rcpp::as<mat>(adj_list[s]);
 
-           // precomputation
-           Mones = ones<mat>(first_mat.n_rows, first_mat.n_cols);
-           MonesZD = fill_diag(Mones,0);
-           
-           unsigned int K=(1U << adj.n_slices);
-           
-           adj_indicator.set_size(K);
-           adj_indicatorZD.set_size(K);
-           present.set_size(K);
-           presentZD.set_size(K);
-           
-
-           for (unsigned int k=0;k<K;k++)
-           {
-                adj_indicator(k)=Mones;
-                for (unsigned int s=0;s<adj.n_slices;s++)
+            unsigned int K=(1U << n_layers);
+            adj_indicator.set_size(K);
+            indicator_diag.set_size(K);
+            present.set_size(K);
+            presentZD.set_size(K);
+            for(unsigned int k=0;k<K;k++)
+            {
+                adj_indicator(k).ones(adj[0].n_rows, adj[0].n_cols);
+                for(unsigned int s=0;s<n_layers;s++)
                 {
-                    if  ((k>> (adj.n_slices-1-s)) & 1U )
-                        adj_indicator(k)%= adj.slice(s); 
-                    else 
-                        adj_indicator(k)%= 1 - adj.slice(s);    
-
+                    if((k >> (n_layers-1-s)) & 1U)
+                        adj_indicator(k) %= adj[s];
+                    else
+                        adj_indicator(k) %= 1 - adj[s];
                 }
-                
-                adj_indicatorZD(k)=fill_diag(adj_indicator(k),0);  
-                present(k) = accu(adj_indicator(k)) > 0 ? 1 : 0;
-                presentZD(k) = accu(adj_indicatorZD(k)) > 0 ? 1 : 0;
+                indicator_diag(k) = adj_indicator(k).diag();
+                double total = accu(adj_indicator(k));
+                present(k) = total > 0 ? 1 : 0;
+                presentZD(k) = total - accu(indicator_diag(k)) > 0 ? 1 : 0;
+            }
+        }
 
-           }   
-          
+        // I_k Z, or I_k' Z if t (zd: diagonal excluded)
+        mat IZ(unsigned int k, const mat & Z, bool zd, bool t) const
+        {
+            mat out = t ? mat(adj_indicator(k).t() * Z) : mat(adj_indicator(k) * Z);
+            if(zd) out -= Z.each_col() % indicator_diag(k);
+            return out;
         }
     };
 
@@ -110,9 +77,9 @@ class bernoulli_multiplex
          * your model parameters, knowing the membership and the network in the
          * SBM case
          */
-         n_parameters =((1U << net.adj.n_slices)-1) * membership.Z.n_cols * membership.Z.n_cols; 
-         pi.set_size(1U << net.adj.n_slices);
-         d=net.adj.n_slices;
+         n_parameters =((1U << net.n_layers)-1) * membership.Z.n_cols * membership.Z.n_cols; 
+         pi.set_size(1U << net.n_layers);
+         d=net.n_layers;
          for (unsigned int k=0; k<pi.n_elem;k++)
              pi(k).set_size(membership.Z.n_cols,membership.Z.n_cols);
     }
@@ -123,9 +90,9 @@ class bernoulli_multiplex
          * your model parameters, knowing the membership and the network in the
          * SBM_sym case
          */
-         n_parameters = ((1U << net.adj.n_slices)-1) * membership.Z.n_cols*(membership.Z.n_cols+1)/2;
-         pi.set_size(1U << net.adj.n_slices);
-         d=net.adj.n_slices;
+         n_parameters = ((1U << net.n_layers)-1) * membership.Z.n_cols*(membership.Z.n_cols+1)/2;
+         pi.set_size(1U << net.n_layers);
+         d=net.n_layers;
          for (unsigned int k=0; k<pi.n_elem;k++)
              pi(k).set_size(membership.Z.n_cols,membership.Z.n_cols);
     }
@@ -136,9 +103,9 @@ class bernoulli_multiplex
          * your model parameters, knowing the membership and the network in the
          * LBM case 
          */
-         n_parameters = ((1U << net.adj.n_slices)-1) * membership.Z1.n_cols*membership.Z2.n_cols;
-         pi.set_size(1U << net.adj.n_slices);
-         d=net.adj.n_slices;
+         n_parameters = ((1U << net.n_layers)-1) * membership.Z1.n_cols*membership.Z2.n_cols;
+         pi.set_size(1U << net.n_layers);
+         d=net.n_layers;
          for (unsigned int k=0; k<pi.n_elem;k++)
              pi(k).set_size(membership.Z1.n_cols,membership.Z2.n_cols);
     }
@@ -231,9 +198,8 @@ void e_fixed_step(SBM & membership,
         for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
         {
            if (!net.presentZD(k)) continue;
-           lZ+=net.adj_indicatorZD(k) * membership.Z * log(model.pi(k).t())
-              + net.adj_indicatorZD(k).t() * membership.Z * log(model.pi(k));
-  
+           lZ+=net.IZ(k, membership.Z, true, false) * log(model.pi(k).t())
+              + net.IZ(k, membership.Z, true, true) * log(model.pi(k));
         }
 
 }
@@ -263,7 +229,7 @@ void e_fixed_step(SBM_sym & membership,
         for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
         {
            if (!net.presentZD(k)) continue;
-           lZ+=net.adj_indicatorZD(k) * membership.Z * log(model.pi(k).t());
+           lZ+=net.IZ(k, membership.Z, true, false) * log(model.pi(k).t());
               
   
         }
@@ -296,8 +262,8 @@ void e_fixed_step(LBM & membership,
         for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
         {
            if (!net.present(k)) continue;
-           lZ1+=net.adj_indicator(k) * membership.Z2 * log(model.pi(k).t());
-           lZ2+=net.adj_indicator(k).t() * membership.Z1 * log(model.pi(k));
+           lZ1+=net.IZ(k, membership.Z2, false, false) * log(model.pi(k).t());
+           lZ2+=net.IZ(k, membership.Z1, false, true) * log(model.pi(k));
   
         }  
 
@@ -326,6 +292,7 @@ double m_step(SBM & membership,
 {
         
         double PL=0;
+        mat N = sum(membership.Z,0).t() * sum(membership.Z,0) - membership.Z.t() * membership.Z; // Z' M Z, M without diagonal
 
         for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
         {
@@ -334,8 +301,8 @@ double m_step(SBM & membership,
                    model.pi(k).zeros();
                    continue;
                }
-               mat machin = membership.Z.t() * net.adj_indicatorZD(k) * membership.Z;
-               model.pi(k) = (machin) / (membership.Z.t() * net.MonesZD * membership.Z ); 
+               mat machin = membership.Z.t() * net.IZ(k, membership.Z, true, false);
+               model.pi(k) = (machin) / N; 
 
                PL+=accu(machin % log(model.pi(k)));
 
@@ -395,6 +362,7 @@ double m_step(LBM & membership,
 {
 
         double PL=0;
+        mat N = sum(membership.Z1,0).t() * sum(membership.Z2,0); // Z1' 1 Z2
 
         for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
         {
@@ -404,7 +372,7 @@ double m_step(LBM & membership,
                    continue;
                }
                mat machin = membership.Z1.t() * net.adj_indicator(k) * membership.Z2;
-               model.pi(k) = (machin) / (membership.Z1.t() * net.Mones * membership.Z2 ); 
+               model.pi(k) = (machin) / N; 
 
                PL+=accu(machin % log(model.pi(k)));
 

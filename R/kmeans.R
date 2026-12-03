@@ -10,16 +10,8 @@ blockmodelskmeans <- function(coordinates,k)
         return(c(matrix(1,n,1)))
     }
 
-    centroids <- matrix(0,k,dim)
-
-    dists <- as.matrix( dist( coordinates ))
-
-    choosen <- which(dists==max(dists),arr.ind = TRUE)[1,c('row','col')]
-
-    while(length(choosen)<k)
-    {
-        choosen<-c(choosen,which.max(apply(dists[choosen,],2,min)))
-    }
+    # farthest points as seeds, without the n x n distance matrix
+    choosen <- .Call("farthest_points", coordinates, k, PACKAGE = "blockmodels")
 
     centroids <- coordinates[choosen,]
 
@@ -30,5 +22,18 @@ blockmodelskmeans <- function(coordinates,k)
                      PACKAGE="blockmodels")
     return(as.vector(1+classif))
 
+}
+
+# k leading eigenvectors of the symmetric matrix L (RSpectra from n = 2000)
+leading_eigenvectors <- function(L, k)
+{
+    n <- nrow(L)
+    k <- min(k, n)
+    if(n < 2000 || k > n / 5)
+    {
+        return(eigen(L, symmetric = TRUE)$vectors[, seq_len(k), drop = FALSE])
+    }
+    e <- RSpectra::eigs_sym(L, k, which = "LA")
+    e$vectors[, order(e$values, decreasing = TRUE), drop = FALSE]
 }
 
