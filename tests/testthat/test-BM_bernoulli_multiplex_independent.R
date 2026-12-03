@@ -42,7 +42,7 @@ test_that("BM_bernoulli_multiplex_independent with one layer is BM_bernoulli", {
     # same model, up to the convergence of the EM
     expect_equal(b$ICL, a$ICL, tolerance = 1e-5)
     # same estimates, up to the labels of the blocks
-    expect_equal(sort(b$model_parameters[[3]]$pi[[1]]), sort(a$model_parameters[[3]]$pi), tolerance = 1e-5)
+    expect_equal(sort(b$model_parameters[[3]]$pi[[1]]), sort(a$model_parameters[[3]]$pi), tolerance = 1e-3) # each EM stops at 1e-8 |J|
   }
 })
 
