@@ -20,7 +20,7 @@ else
 
 
 $config{'MEMBERSHIP_ARG'} = "membership_type";
-$config{'MODEL_ARG'} = "verbosity=6,\n    autosave='',\n    plotting=character(0),\n    exploration_factor=1.5,\n    exploration_direction=numeric(0),\n    explore_min=4,\n    explore_max=Inf,\n    ncores=detectCores(),\n    nodes_covariates=list()";
+$config{'MODEL_ARG'} = "verbosity=6,\n    autosave='',\n    plotting=character(0),\n    exploration_factor=1.5,\n    exploration_direction=numeric(0),\n    explore_min=4,\n    explore_max=Inf,\n    ncores=min(detectCores(), 8),\n    nodes_covariates=list()";
 $config{'SCALAR_MODEL_ARG'} = "adj";
 $config{'MULTIVARIATE_MODEL_ARG'} = "adj";
 
@@ -35,7 +35,7 @@ $config{'MODEL_ARG_ITEM'} =
     "\\item{explore_min}{Explore to the explore_min number of groups even if the exploration_factor rule is satisfied. By default 4. This parameter can be changed by accessing the field \$explore_min of the object.}\n".
     "\\item{explore_max}{Stop exploration after explore_max number of group in any case. By default Inf. This parameter can be changed by accessing the field \$explore_max of the object.}\n".
     "\\item{exploration_direction}{Only for LBM membership. Control the exploration direction for groups number. When provided, the exploring strategy is made to explore the provided group number. Must be a vector of two integer value representing the row group number and the column group number.}\n".
-    "\\item{ncores}{Number of parallel jobs to launch different EM intializations. By default detectCores(). This parameter can be changed by accessing the field \$ncores of the object. This parameters is used only on Linux. Parallism is disabled on other plateform. (Not working on Windows, not tested on Mac OS, not tested on *BSD.)}\n".
+    "\\item{ncores}{Number of parallel jobs to launch different EM intializations. By default min(detectCores(), 8). This parameter can be changed by accessing the field \$ncores of the object. This parameters is used only on Linux. Parallism is disabled on other plateform. (Not working on Windows, not tested on Mac OS, not tested on *BSD.)}\n".
     "\\item{nodes_covariates}{A list containing the (optional) nodes covariates. For SBM or SBM_sym, the list must contain one element named 'node', a matrix with as many rows as the number of nodes. For the LBM membership type, the list may contain one or two elements, named 'row' or 'col', the elements must be matrices with the number of rows corresponding to the number of nodes for the corresponding type of nodes (row or col). The block proportions of each node are given by a multinomial logistic regression on its covariates: include a column of ones in the matrix to have an intercept. The covariates must not contain missing values.}";
 
 $config{'SCALAR_MODEL_ARG_ITEM'} =
@@ -43,6 +43,12 @@ $config{'SCALAR_MODEL_ARG_ITEM'} =
 
 $config{'MULTIVARIATE_MODEL_ARG_ITEM'} = 
     "\\item{adj}{The list of adjacency matrices. All matrices must have the same size. Missing values (\\code{NA}) are not supported for multivariate models.}";
+
+$config{'METHODS_SECTION'} =
+    "\\describe{\n".
+    "\\item{\\code{\$estimate(reinitialization_effort = 1)}}{Estimation: exploration of the numbers of groups (splits and merges of the groups). Can be run again with a higher reinitialization effort.}\n".
+    "\\item{\\code{\$add_inits(partitions, reinitialization_effort = 1, explore = TRUE)}}{Estimation from given partitions of the nodes: a vector of labels, or a list of them; for LBM, a list (rows, columns) of two vectors, or a list of such lists. The fit from a partition with Q groups (Q1 + Q2 for LBM) replaces the current one if its ICL is higher; the numbers of groups up to Q are explored first if needed. With \\code{explore = TRUE}, the exploration is then run again from the new fits.}\n".
+    "}";
 
 $config{'COVARIATES_ARG'} = 'covariates';
 

@@ -117,25 +117,15 @@ setRefClass("multivariate_model",
             if(membership_name == "SBM" || membership_name == "SBM_sym")
             {
                 result <- list()
+                blocks <- do.call(c, lapply(error, function(e) list(t(e), e)))
                 for(q in 1:Q)
                 {
-                    allcordsbind <- cbind(error[[1]], t(error[[1]]))
-                    if(length(adj)>1)
-                    {
-                        for(k in 2:length(adj))
-                        {
-                            allcordsbind <- cbind(allcordsbind, error[[k]], t(error[[k]]))
-                        }
-                    }
-                    sub_classif <- coordinates_split(
-                        allcordsbind,
-                        membership$Z[,q]
-                        )
+                    sub_classif <- coordinates_split(blocks, membership$Z[,q])
                     Z <- cbind(membership$Z,membership$Z[,q])
                     Z[,q] <- Z[,q]*sub_classif
                     Z[,Q+1] <- Z[,Q+1]*(1-sub_classif)
                     result <- c(result, list(
-                            getRefClass(membership_name)(from_cc=list(Z=Z), nodes_covar = .self$nodes_covariates[["node"]])
+                            sbm_init(Z, .self$nodes_covariates[["node"]])
                         ))
                 }
                 return(result)
@@ -168,26 +158,15 @@ setRefClass("multivariate_model",
                 result <- list()
                 if(split1)
                 {
+                    blocks <- lapply(error, t)
                     for(q in 1:Q1)
                     {
-                        allcordsbind <- cbind(error[[1]])
-                        if(length(adj)>1)
-                        {
-                            for(k in 2:length(adj))
-                            {
-                                allcordsbind <- cbind(allcordsbind, error[[k]])
-                            }
-                        }
-                        sub_classif <- coordinates_split(
-                            allcordsbind,
-                            membership$Z1[,q]
-                            )
+                        sub_classif <- coordinates_split(blocks, membership$Z1[,q])
                         Z1 <- cbind(membership$Z1,membership$Z1[,q])
                         Z1[,q] <- Z1[,q]*sub_classif
                         Z1[,Q1+1] <- Z1[,Q1+1]*(1-sub_classif)
                         result <- c(result, list(
-                            getRefClass(membership_name)(from_cc=list(Z1=Z1,Z2=membership$Z2, row_covariates =.self$nodes_covariates[["row"]],
-                            col_covariates=.self$nodes_covariates[["col"]]))
+                            lbm_init(Z1, membership$Z2, .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
                             ))
                     }
                 }
@@ -196,24 +175,12 @@ setRefClass("multivariate_model",
                 {
                     for(q in 1:Q2)
                     {
-                        allcordsbind <- cbind(t(error[[1]]))
-                        if(length(adj)>1)
-                        {
-                            for(k in 2:length(adj))
-                            {
-                                allcordsbind <- cbind(allcordsbind, t(error[[k]]))
-                            }
-                        }
-                        sub_classif <- coordinates_split(
-                            allcordsbind,
-                            membership$Z2[,q]
-                            )
+                        sub_classif <- coordinates_split(error, membership$Z2[,q])
                         Z2 <- cbind(membership$Z2,membership$Z2[,q])
                         Z2[,q] <- Z2[,q]*sub_classif
                         Z2[,Q2+1] <- Z2[,Q2+1]*(1-sub_classif)
                         result <- c(result, list(
-                            getRefClass(membership_name)(from_cc=list(Z1=membership$Z1,Z2=Z2, row_covariates=.self$nodes_covariates[["row"]],
-                            col_covariates=.self$nodes_covariates[["col"]]))
+                            lbm_init(membership$Z1, Z2, .self$nodes_covariates[["row"]], .self$nodes_covariates[["col"]])
                             ))
                     }
                 }

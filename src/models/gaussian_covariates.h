@@ -6,73 +6,46 @@
  * any confusion
  */
 
-class gaussian_covariates
+class gaussian_covariates : public bfgs_model
 {
     public:
 
-    class network
+    class network : public covariates_network
     {
         public:
-        /* Here you should put all the variable which define the network
-         * for scalar model, a mat field is good choice.
-         * See bernoulli, poisson model for example.
-         *
-         * Covariates must also stocked here.
-         * See poisson_covariates model for example
-         */
+        // over the observed dyads ([1]: off the diagonal): <A,A>, <X_k,X_l>
+        double AA[2];
+        mat XX[2];
 
-        mat adj;
-        mat maskNA;
-        cube covariates;
+        // Za' M Zb, Za' X_k Zb, constant during an M step
+        mat N;
+        std::vector<mat> ZXZ;
 
-
-        /* Here you should add all precomputed values which depends only on the
-         * network usefull in various functions, to avoid computing these value
-         * many time.
-         */
-        mat adjZD;
-        mat MonesZD;
-        mat Mones;
-        mat Monest;
-
-        // number of observed (non NA) entries, without the diagonal for ZD
-        double nb_obs;
-        double nb_obsZD;
-
-
-        network(Rcpp::List & network_from_R)
+        network(Rcpp::List & network_from_R) : covariates_network(network_from_R, false)
         {
-            /* Here you must define how initialize the fields describing the
-             * network. Precomputed value must be computed here.
-             * See bernoulli, poisson or poisson_covariates for example.
-             *
-             * For scalar network, the provided list have a adjacency field
-             * which contains the adjacency matrix.
-             * For scalar network with covariates vectors on edges (existent or
-             * not), the provided list have a covariates field which contain a
-             * list of matrices. This matrices have the same size than the
-             * adjacency matrix, and the i-th matrix is the matrix of the i-th
-             * covariate on all edges.
-             */
-            mat adj_orig = Rcpp::as<mat>(network_from_R["adjacency"]);
+            unsigned int K = covariates.n_slices;
+            for(int zd=0; zd<2; zd++)
+            {
+                AA[zd] = sum_square - (zd ? accu(adj_diag % adj_diag) : 0);
+                XX[zd].set_size(K,K);
+                for(unsigned int k=0; k<K; k++)
+                    for(unsigned int l=0; l<=k; l++)
+                        XX[zd](k,l) = XX[zd](l,k) = accu(covariates.slice(k) % covariates.slice(l))
+                            - (zd ? dot(covariates.slice(k).diag(), covariates.slice(l).diag()) : 0);
+            }
+        }
 
-            maskNA = compute_mask(adj_orig);
-
-
-            adj = replace_missing_values(adj_orig) % maskNA; // Replacing the missing values and applying mask (results in zeroes anyways but kept for ensuring correct masking) 
-            Rcpp::List covariates_list = network_from_R["covariates"];
-
-            covariates.set_size(adj.n_rows,adj.n_cols,covariates_list.size());
-            for(int k=0; k<covariates_list.size(); k++)
-                covariates.slice(k) = Rcpp::as<mat>(covariates_list[k]);
-
-            adjZD = fill_diag(adj,0);
-            Mones = maskNA;//ones<mat>(adj.n_rows,adj.n_cols);
-            MonesZD = fill_diag(Mones,0);
-            Monest = Mones.t();
-
-            nb_obs = accu(Mones);
-            nb_obsZD = accu(MonesZD);
+        void update(const mat & Za_new, const mat & Zb_new, bool zd)
+        {
+            if(!covariates_network::update(Za_new, Zb_new, zd)) return;
+            N = ZtMZ(Za, Zb, zd);
+            ZXZ.resize(covariates.n_slices);
+            for(unsigned int k=0; k<covariates.n_slices; k++)
+            {
+                mat XZ = covariates.slice(k) * Zb;
+                if(zd) XZ -= scale_rows(vec(covariates.slice(k).diag()), Zb);
+                ZXZ[k] = Za.t() * XZ;
+            }
         }
     };
 
@@ -87,65 +60,49 @@ class gaussian_covariates
 
     gaussian_covariates(SBM & membership, gaussian_covariates::network & net)
     {
-        /* Here you must intialize the number of parameters (n_parameters) and
-         * your model parameters, knowing the membership and the network in the
-         * SBM case
-         */
-        mu = (membership.Z.t() * net.adjZD * membership.Z)
-              /
-             (membership.Z.t() * net.MonesZD * membership.Z);
+        const mat & Z = membership.Z;
+        mu = (Z.t() * net.AZ(Z, true, false)) / net.ZtMZ(Z, Z, true);
 
         beta.set_size(net.covariates.n_slices);
         beta.fill(0);
 
-        mat diff = fill_diag(membership.Z * mu * membership.Z.t() - net.adj,0) % net.maskNA;
+        mat diff = Z * mu * Z.t() - net.adj;
+        net.mask_out(diff, true);
         sigma2 = accu(diff % diff)/net.nb_obsZD;
 
         n_parameters = mu.n_elem + beta.n_elem + 1;
         symmetric = false;
-
     }
     
     gaussian_covariates(SBM_sym & membership, gaussian_covariates::network & net)
     {
-        /* Here you must intialize the number of parameters (n_parameters) and
-         * your model parameters, knowing the membership and the network in the
-         * SBM_sym case
-         */
-        mu = (membership.Z.t() * net.adjZD * membership.Z)
-              /
-             (membership.Z.t() * net.MonesZD * membership.Z);
+        const mat & Z = membership.Z;
+        mu = (Z.t() * net.AZ(Z, true, false)) / net.ZtMZ(Z, Z, true);
 
         beta.set_size(net.covariates.n_slices);
         beta.fill(0);
-        
-        mat diff = fill_diag(membership.Z * mu * membership.Z.t() - net.adj,0) % net.maskNA;
+
+        mat diff = Z * mu * Z.t() - net.adj;
+        net.mask_out(diff, true);
         sigma2 = accu(diff % diff)/net.nb_obsZD;
 
         n_parameters = mu.n_rows*(mu.n_rows+1)/2 + beta.n_elem + 1;
         symmetric = true;
-
     }
     
     gaussian_covariates(LBM & membership, gaussian_covariates::network & net)
     {
-        /* Here you must intialize the number of parameters (n_parameters) and
-         * your model parameters, knowing the membership and the network in the
-         * LBM case 
-         */
-        mu = (membership.Z1.t() * net.adj * membership.Z2)
-              /
-             (membership.Z1.t() * net.MonesZD * membership.Z2);
+        mu = (membership.Z1.t() * net.AZ(membership.Z2, false, false)) / net.ZtMZ(membership.Z1, membership.Z2, false);
 
         beta.set_size(net.covariates.n_slices);
         beta.fill(0);
-        
-        mat diff = (membership.Z1 * mu * membership.Z2.t() - net.adj) % net.maskNA;
+
+        mat diff = membership.Z1 * mu * membership.Z2.t() - net.adj;
+        net.mask_out(diff, false);
         sigma2 = accu(diff % diff)/net.nb_obs;
 
         n_parameters = mu.n_elem + beta.n_elem + 1;
         symmetric = false;
-
     }
 
     inline
@@ -173,132 +130,8 @@ class gaussian_covariates
 
 
 
-
 /* Function for the model.
  */
-
-/******************************************************************************
- *
- * Notations :
- *
- * i a row node
- * j a col node
- * q a row class
- * l a col class
- *
- * (for SBM there are no distinctions between row and col nodes and classes)
- *
- * f(i,j,q,l) the prob or density of the variable
- * X_{ij} conditionnally to i belong to class q and j to class l
- *
- * logf(i,j,q,l) is a quicker way to write log(f(i,j,q,l))
- *
- ******************************************************************************/
-
-
-inline
-mat gaussian_covariates_compute_B(colvec & beta, cube & covariates)
-{
-    // B definied as \sum \beta_k C_{:,:,k}
-    mat B=zeros<mat>(covariates.n_rows,covariates.n_cols);
-
-    for(unsigned int k=0;k<covariates.n_slices;k++)
-    {
-        B+=beta(k)*covariates.slice(k);
-    }
-    return B;
-}
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} (logf(i,j,q,l) + logf(j,i,l,q)
- *
- * This is usefull for SBM. See bernoulli and poisson for example.
- */
-
-template<>
-inline
-void e_fixed_step(SBM & membership,
-                  gaussian_covariates & model,
-                  gaussian_covariates::network & net,
-                  mat & lZ)
-{
-    mat adjmBZD = fill_diag((net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA,0);
-    lZ += 1.0/(2*model.sigma2) * (
-            - net.MonesZD * membership.Z * (model.mu.t() % model.mu.t())
-            + 2 * adjmBZD * membership.Z * model.mu.t()
-            - net.MonesZD * membership.Z * (model.mu % model.mu)
-            + 2 * adjmBZD.t() * membership.Z * model.mu
-        );
-}
-
-
-
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} logf(i,j,q,l)
- *
- * This is usefull for SBM_sym. See bernoulli and poisson for example.
- */
-
-template<>
-inline
-void e_fixed_step(SBM_sym & membership,
-                  gaussian_covariates & model,
-                  gaussian_covariates::network & net,
-                  mat & lZ)
-{
-    mat adjmBZD = fill_diag((net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA,0);
-    lZ  += 1.0/(2*model.sigma2) * (
-            - net.MonesZD * membership.Z * (model.mu % model.mu)
-            + 2 * adjmBZD * membership.Z * model.mu
-        );
-
-}
-
-
-
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ1_{iq} += \sum_{jl} Z2_{jl} logf(i,j,q,l)
- * forall j,l ; lZ2_{jl} += \sum_{iq} Z1_{iq} logf(i,j,q,l)
- *
- * This is usefull for LBM. See bernoulli and poisson for example.
- */
-
-template<>
-inline
-void e_fixed_step(LBM & membership,
-                  gaussian_covariates & model,
-                  gaussian_covariates::network & net,
-                  mat & lZ1,
-                  mat & lZ2)
-{
-    mat adjmB = (net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA;
-    lZ1 += 1.0/(2*model.sigma2) * (
-            - net.Mones * membership.Z2 * (model.mu.t() % model.mu.t())
-            + 2 * adjmB * membership.Z2 * model.mu.t()
-        );
-    lZ2 += 1.0/(2*model.sigma2) * (
-            - net.Monest * membership.Z1 * (model.mu % model.mu)
-            + 2 * adjmB.t() * membership.Z1 * model.mu
-        );
-}
-
 
 
 
@@ -325,7 +158,6 @@ void e_fixed_step(LBM & membership,
 
 
 
-
 /* Usefull, Optional
  *
  * If you have a explicit formula to compute the maximum of PL in respect to
@@ -348,7 +180,6 @@ void e_fixed_step(LBM & membership,
 
 
 
-
 /* Usefull, Optional
  *
  * If you have a explicit formula to compute the maximum of PL in respect to
@@ -367,149 +198,6 @@ void e_fixed_step(LBM & membership,
 //               gaussian_covariates::network & net)
 // {
 // }
-
-
-
-
-
-/* If you have defined m_step(SBM &, gaussian_covariates &, gaussian_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of SBM, use it.
- *
- * See poisson_covariate for example.
- */
-
-template<>
-inline
-double PL(gaussian_covariates & model,
-          SBM & membership,
-          gaussian_covariates::network & net)
-{
-    mat adjmBZD = fill_diag((net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA,0);
-    return(
-            -.5*net.nb_obsZD*log(2*M_PI*model.sigma2)
-            -1.0/(2*model.sigma2)*(
-                accu(
-                    adjmBZD % adjmBZD
-                )
-                +
-                accu(
-                    (
-                        (model.mu % model.mu)
-                        %
-                        (membership.Z.t() * net.MonesZD * membership.Z)
-                    )
-                    -
-                    (
-                        2 * model.mu
-                        %
-                        (membership.Z.t() * adjmBZD * membership.Z)
-                    )
-                )
-            )
-        );
-
-}
-
-
-
-
-
-/* If you have defined m_step(SBM_sym &, gaussian_covariates &, gaussian_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of SBM_sym, use it.
- *
- * See poisson_covariate for example.
- */
-
-template<>
-inline
-double PL(gaussian_covariates & model,
-          SBM_sym & membership,
-          gaussian_covariates::network & net)
-{
-    mat adjmBZD = fill_diag((net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA,0);
-    return( .5*(
-            -.5*net.nb_obsZD*log(2*M_PI*model.sigma2)
-            -1.0/(2*model.sigma2)*(
-                accu(
-                    adjmBZD % adjmBZD
-                )
-                +
-                accu(
-                    (
-                        (model.mu % model.mu)
-                        %
-                        (membership.Z.t() * net.MonesZD * membership.Z)
-                    )
-                    -
-                    (
-                        2 * model.mu
-                        %
-                        (membership.Z.t() * adjmBZD * membership.Z)
-                    )
-                )
-            )
-        ));
-}
-
-
-
-
-
-/* If you have defined m_step(LBM &, gaussian_covariates &, gaussian_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of LBM, use it.
- *
- * See poisson_covariate for example.
- */
-
-template<>
-inline
-double PL(gaussian_covariates & model,
-          LBM & membership,
-          gaussian_covariates::network & net)
-{
-    mat adjmB = (net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA;
-    return(
-            -.5*net.nb_obs*log(2*M_PI*model.sigma2)
-            -1.0/(2*model.sigma2)*(
-                accu(
-                    adjmB % adjmB
-                )
-                +
-                accu(
-                    (
-                        (model.mu % model.mu)
-                        %
-                        (membership.Z1.t() * net.Mones * membership.Z2)
-                    )
-                    -
-                    (
-                        2 * model.mu
-                        %
-                        (membership.Z1.t() * adjmB * membership.Z2)
-                    )
-                )
-            )
-        );
-}
-
 
 
 
@@ -544,7 +232,6 @@ vec gaussian_covariates::to_vector()
 
 
 
-
 /* If m_step(SBM &, gaussian_covariates &, gaussian_covariates::network) is not defined
  * Then
  *     Usefull, Mandatory
@@ -567,7 +254,6 @@ gaussian_covariates::gaussian_covariates(SBM & membership, const vec & vectorize
     n_parameters = vectorized.n_elem;
     symmetric = false;
 }
-
 
 
 
@@ -598,7 +284,6 @@ gaussian_covariates::gaussian_covariates(SBM_sym & membership, const vec & vecto
 
 
 
-
 /* If m_step(LBM &, gaussian_covariates &, gaussian_covariates::network) is not defined
  * Then
  *     Usefull, Mandatory
@@ -622,7 +307,6 @@ gaussian_covariates::gaussian_covariates(LBM & membership, const vec & vectorize
     n_parameters = vectorized.n_elem;
     symmetric=false;
 }
-
 
 
 
@@ -665,236 +349,6 @@ double maximum_step_in_direction(membership_type & membership, gaussian_covariat
 
 
 
-
-/* If you have defined m_step(SBM &, gaussian_covariates &, gaussian_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of SBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-template<>
-inline
-vec grad(gaussian_covariates & model,
-         SBM & membership,
-         gaussian_covariates::network & net)
-{
-    mat adjmBZD = fill_diag((net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA,0);
-    mat dmu = 1.0/model.sigma2 *
-        (
-            membership.Z.t() * adjmBZD * membership.Z
-            - ( (membership.Z.t() * net.MonesZD * membership.Z) % model.mu)
-        );
-
-    mat M = 1.0/model.sigma2 * fill_diag(
-                -membership.Z * model.mu * membership.Z.t()
-                + ((
-                        membership.Z 
-                        * ones<mat>(membership.Z.n_cols,membership.Z.n_cols) 
-                        * membership.Z.t()
-                   ) % adjmBZD)
-            ,0);
-
-    M %= net.maskNA;
-
-    vec dbeta(model.beta.n_elem);
-    for(unsigned int k=0;k<dbeta.n_elem;k++)
-    {
-        dbeta(k) = accu( M % net.covariates.slice(k));
-    }
-
-    double dsigma2 =
-            -.5*net.nb_obsZD/model.sigma2
-            +1.0/(2*model.sigma2*model.sigma2)*(
-                accu(
-                    adjmBZD % adjmBZD
-                )
-                +
-                accu(
-                    (
-                        (model.mu % model.mu)
-                        %
-                        (membership.Z.t() * net.MonesZD * membership.Z)
-                    )
-                    -
-                    (
-                        2 * model.mu
-                        %
-                        (membership.Z.t() * adjmBZD * membership.Z)
-                    )
-                )
-            );
-    
-    vec out(model.n_parameters);
-    vec vdmu = reshape(dmu,dmu.n_elem,1);
-
-    out.subvec(0,vdmu.n_elem-1) = vdmu;
-    out.subvec(vdmu.n_elem,model.n_parameters-2) = dbeta;
-    out(model.n_parameters-1) = dsigma2;
-    return(out);
-}
-
-
-
-
-
-/* If you have defined m_step(SBM_sym &, gaussian_covariates &, gaussian_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of SBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-template<>
-inline
-vec grad(gaussian_covariates & model,
-         SBM_sym & membership,
-         gaussian_covariates::network & net)
-{
-    mat adjmBZD = fill_diag((net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA,0);
-    mat dmu = 1.0/model.sigma2 *
-        (
-            membership.Z.t() * adjmBZD * membership.Z
-            - ( (membership.Z.t() * net.MonesZD * membership.Z) % model.mu)
-        );
-
-    mat M = 1.0/model.sigma2 * fill_diag(
-                -membership.Z * model.mu * membership.Z.t()
-                + ((
-                        membership.Z 
-                        * ones<mat>(membership.Z.n_cols,membership.Z.n_cols) 
-                        * membership.Z.t()
-                   ) % adjmBZD)
-            ,0);
-
-    M %= net.maskNA;
-
-    vec dbeta(model.beta.n_elem);
-    for(unsigned int k=0;k<dbeta.n_elem;k++)
-    {
-        dbeta(k) = accu( M % net.covariates.slice(k));
-    }
-
-    double dsigma2 =
-            -.5*net.nb_obsZD/model.sigma2
-            +1.0/(2*model.sigma2*model.sigma2)*(
-                accu(
-                    adjmBZD % adjmBZD
-                )
-                +
-                accu(
-                    (
-                        (model.mu % model.mu)
-                        %
-                        (membership.Z.t() * net.MonesZD * membership.Z)
-                    )
-                    -
-                    (
-                        2 * model.mu
-                        %
-                        (membership.Z.t() * adjmBZD * membership.Z)
-                    )
-                )
-            );
-    
-    vec out(model.n_parameters);
-    vec vdmu = vech(dmu);
-
-    out.subvec(0,vdmu.n_elem-1) = vdmu;
-    out.subvec(vdmu.n_elem,model.n_parameters-2) = dbeta;
-    out(model.n_parameters-1) = dsigma2;
-    return(out);
-}
-
-
-
-
-
-/* If you have defined m_step(LBM &, gaussian_covariates &, gaussian_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of LBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-template<>
-inline
-vec grad(gaussian_covariates & model,
-         LBM & membership,
-         gaussian_covariates::network & net)
-{
-    mat adjmB = (net.adj-gaussian_covariates_compute_B(model.beta,net.covariates)) % net.maskNA;
-    mat dmu = 1.0/model.sigma2 *
-        (
-            membership.Z1.t() * adjmB * membership.Z2
-            - ( (membership.Z1.t() * net.Mones * membership.Z2) % model.mu)
-        );
-
-    mat M = 1/model.sigma2 * (-membership.Z1 * model.mu * membership.Z2.t()
-                + ((
-                        membership.Z1
-                        * ones<mat>(membership.Z1.n_cols,membership.Z2.n_cols) 
-                        * membership.Z2.t()
-                   ) % adjmB));
-
-    M %= net.maskNA;
-
-    vec dbeta(model.beta.n_elem);
-    for(unsigned int k=0;k<dbeta.n_elem;k++)
-    {
-        dbeta(k) = accu( M % net.covariates.slice(k));
-    }
-
-    double dsigma2 =
-            -.5*net.nb_obs/model.sigma2
-            +1.0/(2*model.sigma2*model.sigma2)*(
-                accu(
-                    adjmB % adjmB
-                )
-                +
-                accu(
-                    (
-                        (model.mu % model.mu)
-                        %
-                        (membership.Z1.t() * net.Mones * membership.Z2)
-                    )
-                    -
-                    (
-                        2 * model.mu
-                        %
-                        (membership.Z1.t() * adjmB * membership.Z2)
-                    )
-                )
-            );
-    
-    vec out(model.n_parameters);
-    vec vdmu = reshape(dmu,dmu.n_elem,1);
-
-    out.subvec(0,vdmu.n_elem-1) = vdmu;
-    out.subvec(vdmu.n_elem,model.n_parameters-2) = dbeta;
-    out(model.n_parameters-1) = dsigma2;
-    return(out);
-}
-
-
-
-
-
 /* If one of the following specialization
  *     - grad(gaussian_covariates &, LBM &, gaussian_covariates::network)
  *     - grad(gaussian_covariates &, SBM &, gaussian_covariates::network)
@@ -918,7 +372,6 @@ vec grad(gaussian_covariates & model,
 //               unsigned int l)
 // {
 // }
-
 
 
 
@@ -956,7 +409,6 @@ vec grad(gaussian_covariates & model,
 
 
 
-
 /* If one of the following specialization
  *     - PL(gaussian_covariates &, SBM &, gaussian_covariates::network)
  *     - PL(gaussian_covariates &, SBM_sym &, gaussian_covariates::network)
@@ -979,3 +431,119 @@ vec grad(gaussian_covariates & model,
 //             unsigned int l)
 // {
 // }
+
+
+
+// Matrix forms: R = (A - B) o M (diagonal excluded for SBM), B = sum_k beta_k X_k
+inline
+mat gc_residuals(gaussian_covariates & model, gaussian_covariates::network & net, bool zd)
+{
+    mat R = net.adj - compute_B(model.beta, net.covariates);
+    net.mask_out(R, zd);
+    return R;
+}
+
+template<>
+inline
+void e_fixed_step(SBM & membership, gaussian_covariates & model, gaussian_covariates::network & net, mat & lZ)
+{
+    const mat & Z = membership.Z;
+    mat R = gc_residuals(model, net, true);
+    lZ += 1.0/(2*model.sigma2) * (
+            - net.MZ(Z, true, false) * (model.mu.t() % model.mu.t())
+            + 2 * R * Z * model.mu.t()
+            - net.MZ(Z, true, true) * (model.mu % model.mu)
+            + 2 * R.t() * Z * model.mu
+        );
+}
+
+template<>
+inline
+void e_fixed_step(SBM_sym & membership, gaussian_covariates & model, gaussian_covariates::network & net, mat & lZ)
+{
+    const mat & Z = membership.Z;
+    mat R = gc_residuals(model, net, true);
+    lZ += 1.0/(2*model.sigma2) * (
+            - net.MZ(Z, true, false) * (model.mu % model.mu)
+            + 2 * R * Z * model.mu
+        );
+}
+
+template<>
+inline
+void e_fixed_step(LBM & membership, gaussian_covariates & model, gaussian_covariates::network & net, mat & lZ1, mat & lZ2)
+{
+    mat R = gc_residuals(model, net, false);
+    lZ1 += 1.0/(2*model.sigma2) * (
+            - net.MZ(membership.Z2, false, false) * (model.mu.t() % model.mu.t())
+            + 2 * R * membership.Z2 * model.mu.t()
+        );
+    lZ2 += 1.0/(2*model.sigma2) * (
+            - net.MZ(membership.Z1, false, true) * (model.mu % model.mu)
+            + 2 * R.t() * membership.Z1 * model.mu
+        );
+}
+
+// PL and, if with_grad, its derivatives in mu, beta and sigma2: R = (A - B) o M is not built,
+// the n x n sums come from the Gram quantities of the network and the products with Z
+inline
+double gc_eval(gaussian_covariates & model, gaussian_covariates::network & net, const mat & Za, const mat & Zb,
+               bool zd, bool with_grad, mat & dmu, vec & dbeta, double & dsigma2)
+{
+    net.update(Za, Zb, zd);
+    const vec & beta = model.beta;
+    mat S = net.ZAZ; // Za' R Zb
+    for(unsigned int k=0; k<beta.n_elem; k++)
+        S -= beta(k) * net.ZXZ[k];
+    double RR = net.AA[zd] - 2 * dot(beta, net.AX[zd]) + as_scalar(beta.t() * net.XX[zd] * beta); // <R,R>
+    double nb_obs = zd ? net.nb_obsZD : net.nb_obs;
+    double inner = RR + accu((model.mu % model.mu) % net.N - 2 * model.mu % S);
+    if(with_grad)
+    {
+        dmu = 1.0/model.sigma2 * (S - net.N % model.mu);
+        vec RX = net.AX[zd] - net.XX[zd] * beta; // <R,X_k>
+        dbeta.set_size(beta.n_elem);
+        for(unsigned int k=0; k<beta.n_elem; k++)
+            dbeta(k) = 1.0/model.sigma2 * (RX(k) - accu(model.mu % net.ZXZ[k]));
+        dsigma2 = -.5*nb_obs/model.sigma2 + 1.0/(2*model.sigma2*model.sigma2)*inner;
+    }
+    return -.5*nb_obs*log(2*M_PI*model.sigma2) - 1.0/(2*model.sigma2)*inner;
+}
+
+// PL and its gradient for each membership
+inline
+double gc_eval(gaussian_covariates & model, SBM & membership, gaussian_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dmu; vec dbeta; double dsigma2;
+    double value = gc_eval(model, net, membership.Z, membership.Z, true, with_grad, dmu, dbeta, dsigma2);
+    if(with_grad) g = join_cols(vectorise(dmu), dbeta, vec({dsigma2}));
+    return value;
+}
+
+inline
+double gc_eval(gaussian_covariates & model, SBM_sym & membership, gaussian_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dmu; vec dbeta; double dsigma2;
+    double value = gc_eval(model, net, membership.Z, membership.Z, true, with_grad, dmu, dbeta, dsigma2);
+    if(with_grad) g = join_cols(vech(dmu), .5*dbeta, vec({.5*dsigma2})); // i < j
+    return .5*value;
+}
+
+inline
+double gc_eval(gaussian_covariates & model, LBM & membership, gaussian_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dmu; vec dbeta; double dsigma2;
+    double value = gc_eval(model, net, membership.Z1, membership.Z2, false, with_grad, dmu, dbeta, dsigma2);
+    if(with_grad) g = join_cols(vectorise(dmu), dbeta, vec({dsigma2}));
+    return value;
+}
+
+#define GC_PL_GRAD(membership_type) \
+template<> inline double PL(gaussian_covariates & model, membership_type & membership, gaussian_covariates::network & net) \
+{ vec g; return gc_eval(model, membership, net, false, g); } \
+template<> inline vec grad(gaussian_covariates & model, membership_type & membership, gaussian_covariates::network & net) \
+{ vec g; gc_eval(model, membership, net, true, g); return g; }
+GC_PL_GRAD(SBM)
+GC_PL_GRAD(SBM_sym)
+GC_PL_GRAD(LBM)
+#undef GC_PL_GRAD

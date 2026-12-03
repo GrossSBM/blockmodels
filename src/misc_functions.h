@@ -12,6 +12,14 @@ void boundaries(T & obj, double b1, double b2)
     }
 }
 
+// rows of posterior probabilities: bounded away from 0 and 1, summing to 1
+inline void project_rows(mat & Z)
+{
+    double tol = TOL_P/Z.n_rows;
+    boundaries(Z, tol, 1-tol);
+    Z /= repmat( sum(Z,1), 1, Z.n_cols );
+}
+
 inline
 mat fill_diag(mat the_mat, double value)
 {
@@ -19,28 +27,6 @@ mat fill_diag(mat the_mat, double value)
     for(unsigned int i=0; i<n; i++)
         the_mat(i,i)=value;
     return the_mat;
-}
-
-inline
-void accu_log_fact(mat & M, double & with_diag, double & without_diag)
-{
-    with_diag = 0;
-    double diag = 0;
-
-    for(unsigned int i=0;i<M.n_rows;i++)
-    {
-        for(unsigned int j=0;j<M.n_cols;j++)
-        {
-            double v=0;
-            for(unsigned int k=2; k<=M(i,j); k++)
-                v+=log(static_cast<double>(k));
-            with_diag+=v;
-            if(i==j)
-                diag+=v;
-        }
-    }
-
-    without_diag = with_diag-diag;
 }
 
 inline

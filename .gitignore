@@ -5,3 +5,6 @@
 .Rproj.user
 docs
 .vscode
+
+# results of the performance harness (dev/perf)
+dev/perf/results/

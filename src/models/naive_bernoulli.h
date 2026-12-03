@@ -1,5 +1,5 @@
 
-class naive_bernoulli
+class naive_bernoulli : public bfgs_model
 {
     public:
 
