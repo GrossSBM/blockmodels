@@ -10,87 +10,18 @@ class gaussian
 {
     public:
 
-    class network
+    class network : public scalar_network
     {
         public:
-        /* Here you should put all the variable which define the network
-         * for scalar model, a mat field is good choice.
-         * See bernoulli, poisson model for example.
-         *
-         * Covariates must also stocked here.
-         * See poisson_covariates model for example
-         */
-        mat adj;
-
-        mat maskNA;
-
-        //precomputed matrix for SBM
-        mat adjZD;
-        mat adjZDt;
-        mat MonesZD;
-
-        
-        //precomputed matrix for LBM
-        mat Mones;
-        mat Monest;
-        mat adjt;
-        
-        //precomputed value for likilhood
-        double accu_adj_square;
-        double accu_adjZD_square;
-
-        // number of observed (non NA) entries, without the diagonal for ZD
-        double nb_obs;
-        double nb_obsZD;
-        
-
-
-        /* Here you should add all precomputed values which depends only on the
-         * network usefull in various functions, to avoid computing these value
-         * many time.
-         */
-
-        network(Rcpp::List & network_from_R)
-        {
-            /* Here you must define how initialize the fields describing the
-             * network. Precomputed value must be computed here.
-             * See bernoulli, poisson or poisson_covariates for example.
-             *
-             * For scalar network, the provided list have a adjacency field
-             * which contains the adjacency matrix.
-             * For scalar network with covariates vectors on edges (existent or
-             * not), the provided list have a covariates field which contain a
-             * list of matrices. This matrices have the same size than the
-             * adjacency matrix, and the i-th matrix is the matrix of the i-th
-             * covariate on all edges.
-             */
-            mat adj_orig = Rcpp::as<mat>(network_from_R["adjacency"]);
-
-            maskNA = compute_mask(adj_orig);
-
-
-            // missing entries are set to 0 in all the precomputed matrices, so
-            // that they do not contribute to the computations
-            adj = replace_missing_values(adj_orig);
-            adjZD = fill_diag(adj,0);
-            adjt = adj.t();
-            Mones = maskNA;
-            Monest = Mones.t();
-            adjZDt = adjZD.t();
-            MonesZD = fill_diag(Mones,0);
-
-            accu_adj_square = accu( adj % adj );
-            accu_adjZD_square = accu( adjZD % adjZD );
-
-            nb_obs = accu(Mones);
-            nb_obsZD = accu(MonesZD);
-        }
+        network(Rcpp::List & network_from_R) : scalar_network(static_cast<SEXP>(network_from_R["adjacency"])) {}
     };
 
     // parameters
     unsigned int n_parameters;
     mat mu;
     double sigma2;
+
+    scalar_products prod;
 
     /* Here you must put the gaussian model parameters */
 
@@ -191,11 +122,13 @@ void e_fixed_step(SBM & membership,
                   gaussian::network & net,
                   mat & lZ)
 {
+    model.prod.update_sbm(net, membership.Z);
+    const scalar_products & p = model.prod;
     lZ += 1.0/(2*model.sigma2) * (
-            - net.MonesZD * membership.Z * (model.mu.t() % model.mu.t())
-            + 2 * net.adjZD * membership.Z * model.mu.t()
-            - net.MonesZD * membership.Z * (model.mu % model.mu)
-            + 2 * net.adjZDt * membership.Z * model.mu
+            - p.MZ * (model.mu.t() % model.mu.t())
+            + 2 * p.AZ * model.mu.t()
+            - p.MtZ * (model.mu % model.mu)
+            + 2 * p.AtZ * model.mu
         );
 }
 
@@ -220,9 +153,11 @@ void e_fixed_step(SBM_sym & membership,
                   gaussian::network & net,
                   mat & lZ)
 {
+    model.prod.update_sym(net, membership.Z);
+    const scalar_products & p = model.prod;
     lZ  += 1.0/(2*model.sigma2) * (
-            - net.MonesZD * membership.Z * (model.mu % model.mu)
-            + 2 * net.adjZD * membership.Z * model.mu
+            - p.MZ * (model.mu % model.mu)
+            + 2 * p.AZ * model.mu
         );
 }
 
@@ -249,13 +184,15 @@ void e_fixed_step(LBM & membership,
                   mat & lZ1,
                   mat & lZ2)
 {
+    model.prod.update_lbm(net, membership.Z1, membership.Z2);
+    const scalar_products & p = model.prod;
     lZ1 += 1.0/(2*model.sigma2) * (
-            - net.Mones * membership.Z2 * (model.mu.t() % model.mu.t())
-            + 2 * net.adj * membership.Z2 * model.mu.t()
+            - p.MZ * (model.mu.t() % model.mu.t())
+            + 2 * p.AZ * model.mu.t()
         );
     lZ2 += 1.0/(2*model.sigma2) * (
-            - net.Monest * membership.Z1 * (model.mu % model.mu)
-            + 2 * net.adjt * membership.Z1 * model.mu
+            - p.MtZ * (model.mu % model.mu)
+            + 2 * p.AtZ * model.mu
         );
 }
 
@@ -274,17 +211,13 @@ void e_fixed_step(LBM & membership,
  * This is usefull for SBM. See bernoulli and poisson for example.
  */
 
-template<>
+// M step shared by SBM, SBM_sym and LBM
 inline
-double m_step(SBM & membership,
-              gaussian & model,
-              gaussian::network & net)
+double gaussian_m_step(const mat & Zr, gaussian & model, double nb_obs, double accu_adj_square)
 {
-    mat ZtAZ = membership.Z.t() * net.adjZD * membership.Z;
-    mat ZtOZ = membership.Z.t() * net.MonesZD * membership.Z;
-
+    mat ZtAZ = Zr.t() * model.prod.AZ;
+    mat ZtOZ = Zr.t() * model.prod.MZ;
     model.mu = ZtAZ / ZtOZ;
-    
     double all_accu_except_square_adj = accu(
             (
                 (model.mu % model.mu)
@@ -298,16 +231,24 @@ double m_step(SBM & membership,
                 ZtAZ
             )
         );
-
-    model.sigma2 = 1.0/net.nb_obsZD * (
-            net.accu_adjZD_square + all_accu_except_square_adj
+    model.sigma2 = 1.0/nb_obs * (
+            accu_adj_square + all_accu_except_square_adj
         );
-
     return
         (
-            -.5*net.nb_obsZD*log(2*M_PI*model.sigma2)
-            -1.0/(2*model.sigma2)*(net.accu_adjZD_square + all_accu_except_square_adj)
+            -.5*nb_obs*log(2*M_PI*model.sigma2)
+            -1.0/(2*model.sigma2)*(accu_adj_square + all_accu_except_square_adj)
         );
+}
+
+template<>
+inline
+double m_step(SBM & membership,
+              gaussian & model,
+              gaussian::network & net)
+{
+    model.prod.update_sbm(net, membership.Z);
+    return gaussian_m_step(membership.Z, model, net.nb_obsZD, net.sum_squareZD);
 }
 
 
@@ -331,7 +272,8 @@ double m_step(SBM_sym & membership,
               gaussian & model,
               gaussian::network & net)
 {
-    return m_step<SBM>(membership,model,net)/2;
+    model.prod.update_sym(net, membership.Z);
+    return gaussian_m_step(membership.Z, model, net.nb_obsZD, net.sum_squareZD)/2;
 }
 
 
@@ -355,34 +297,8 @@ double m_step(LBM & membership,
               gaussian & model,
               gaussian::network & net)
 {
-    mat ZtAZ = membership.Z1.t() * net.adj * membership.Z2;
-    mat ZtOZ = membership.Z1.t() * net.Mones * membership.Z2;
-
-    model.mu = ZtAZ / ZtOZ;
-    
-    double all_accu_except_square_adj = accu(
-            (
-                (model.mu % model.mu)
-                %
-                ZtOZ
-            )
-            -
-            (
-                2 * model.mu
-                %
-                ZtAZ
-            )
-        );
-
-    model.sigma2 = 1.0/net.nb_obs * (
-            net.accu_adj_square + all_accu_except_square_adj
-        );
-
-    return
-        (
-            -.5*net.nb_obs*log(2*M_PI*model.sigma2)
-            -1.0/(2*model.sigma2)*(net.accu_adj_square + all_accu_except_square_adj)
-        );
+    model.prod.update_lbm(net, membership.Z1, membership.Z2);
+    return gaussian_m_step(membership.Z1, model, net.nb_obs, net.sum_square);
 }
 
 

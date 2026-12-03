@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    # draft PRs are not checked: CI runs when the PR is ready for review, then on each push
+    types: [opened, synchronize, reopened, ready_for_review]
   release:
     types: [published]
   workflow_dispatch:
@@ -14,6 +16,7 @@ permissions: read-all
 
 jobs:
   pkgdown:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # Only restrict concurrency for non-PR jobs
     concurrency:

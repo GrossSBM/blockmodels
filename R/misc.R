@@ -34,6 +34,66 @@ matrixplot <- function(x,colorbar=FALSE,xlab="",ylab="",title=NULL,rowlabels=NUL
     axis(LEFT<-2, at=1:nrow(x),labels=rowlabels[inds])
 }   
 
+# membership object; class generators cached (getRefClass is slow)
+membership_generators <- new.env(parent = emptyenv())
+new_membership <- function(name, ...)
+{
+    generator <- membership_generators[[name]]
+    if(is.null(generator))
+    {
+        generator <- methods::getRefClass(name)
+        assign(name, generator, envir = membership_generators)
+    }
+    generator$new(...)
+}
+
+# ICL penalty of the memberships Z (one row of coefficients per covariate, or none)
+membership_penalty <- function(Z, coefficients)
+{
+    p <- if(length(coefficients) > 0) nrow(coefficients) else 1
+    p * (ncol(Z) - 1) * log(nrow(Z))
+}
+
+# ICL penalty and size (Q, or sqrt(Q1 Q2) for LBM) of memberships returned by the C++
+cc_ICL_penalty <- function(cc)
+{
+    if(is.null(cc$Z1)) membership_penalty(cc$Z, cc$B)
+    else membership_penalty(cc$Z1, cc$B) + membership_penalty(cc$Z2, cc$G)
+}
+cc_size <- function(cc)
+{
+    if(is.null(cc$Z1)) ncol(cc$Z) else sqrt(ncol(cc$Z1) * ncol(cc$Z2))
+}
+
+# Initializations are the lists given to the C++ (as to_cc() of a membership), not objects
+sbm_init <- function(Z, nodes_covar = NULL)
+{
+    init <- list(Z = Z)
+    if(length(nodes_covar) > 0) init$nodes_covariates <- nodes_covar
+    init
+}
+lbm_init <- function(Z1, Z2, row_covar = NULL, col_covar = NULL)
+{
+    init <- list(Z1 = Z1, Z2 = Z2)
+    if(length(row_covar) > 0) init$row_covariates <- row_covar
+    if(length(col_covar) > 0) init$col_covariates <- col_covar
+    init
+}
+init_digest <- function(init)
+{
+    if(is.null(init$Z1)) digest::digest(order_round_matrix(init$Z), algo = "sha256")
+    else digest::digest(list(order_round_matrix(init$Z1), order_round_matrix(init$Z2)), algo = "sha256")
+}
+
+# indicator matrix of a classification
+classif_matrix <- function(classif)
+{
+    classif <- as.numeric(factor(classif))
+    Z <- matrix(0, nrow = length(classif), ncol = max(classif))
+    Z[cbind(seq_along(classif), classif)] <- 1
+    Z
+}
+
 order_round_matrix <- function(x)
 {
     floor(10*as.matrix(x[,order(colSums(x),decreasing=T)]))

@@ -14,9 +14,7 @@ struct SBM
     {
         mat origZ = membership_from_R["Z"];
         Z=origZ;
-        double tol = TOL_P/Z.n_rows;
-        boundaries(Z,tol,1-tol);
-        Z /= repmat( sum(Z,1), 1, Z.n_cols );
+        project_rows(Z);
         alpha = sum(Z,0) / Z.n_rows;
         if (membership_from_R.containsElementNamed("nodes_covariates")) {
             has_nodes_covariates = true;

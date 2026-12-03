@@ -17,6 +17,7 @@ close($f);
 
 
 
+$man_content.="\\section{Methods}{METHODS_SECTION}\n";
 $man_content.="\\examples{\\dontrun{\n\n";
 open(my $c,"<orig/code/$modelname.R");
 while(<$c>)

@@ -6,7 +6,7 @@
  * any confusion
  */
 
-class bernoulli_covariates
+class bernoulli_covariates : public bfgs_model
 {
     public:
 
@@ -35,6 +35,7 @@ class bernoulli_covariates
         mat adjZD;
         mat Mones;
         mat MonesZD;
+        uvec unobs, unobsZD; // entries out of the likelihood (missing, and diagonal for ZD)
 
         network(Rcpp::List & network_from_R)
         {
@@ -65,6 +66,8 @@ class bernoulli_covariates
             adjZD = fill_diag(adj,0);
             Mones = maskNA;//ones<mat>(adj.n_rows,adj.n_cols);
             MonesZD = fill_diag(Mones,0);
+            unobs = find(Mones == 0);
+            unobsZD = find(MonesZD == 0);
 
 
         }
@@ -162,7 +165,6 @@ class bernoulli_covariates
 
 
 
-
 /* Function for the model.
  */
 
@@ -183,78 +185,6 @@ class bernoulli_covariates
  * logf(i,j,q,l) is a quicker way to write log(f(i,j,q,l))
  *
  ******************************************************************************/
-
-
-
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} (logf(i,j,q,l) + logf(j,i,l,q)
- *
- * This is usefull for SBM. See bernoulli and poisson for example.
- */
-
-// template<>
-// inline
-// void e_fixed_step(SBM & membership,
-//                   bernoulli_covariates & model,
-//                   bernoulli_covariates::network & net,
-//                   mat & lZ)
-// {
-// }
-
-
-
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} logf(i,j,q,l)
- *
- * This is usefull for SBM_sym. See bernoulli and poisson for example.
- */
-
-// template<>
-// inline
-// void e_fixed_step(SBM_sym & membership,
-//                   bernoulli_covariates & model,
-//                   bernoulli_covariates::network & net,
-//                   mat & lZ)
-// {
-// }
-
-
-
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ1_{iq} += \sum_{jl} Z2_{jl} logf(i,j,q,l)
- * forall j,l ; lZ2_{jl} += \sum_{iq} Z1_{iq} logf(i,j,q,l)
- *
- * This is usefull for LBM. See bernoulli and poisson for example.
- */
-
-// template<>
-// inline
-// void e_fixed_step(LBM & membership,
-//                   bernoulli_covariates & model,
-//                   bernoulli_covariates::network & net,
-//                   mat & lZ1,
-//                   mat & lZ2)
-// {
-// }
-
 
 
 
@@ -281,7 +211,6 @@ class bernoulli_covariates
 
 
 
-
 /* Usefull, Optional
  *
  * If you have a explicit formula to compute the maximum of PL in respect to
@@ -304,7 +233,6 @@ class bernoulli_covariates
 
 
 
-
 /* Usefull, Optional
  *
  * If you have a explicit formula to compute the maximum of PL in respect to
@@ -323,73 +251,6 @@ class bernoulli_covariates
 //               bernoulli_covariates::network & net)
 // {
 // }
-
-
-
-
-
-/* If you have defined m_step(SBM &, bernoulli_covariates &, bernoulli_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of SBM, use it.
- *
- * See poisson_covariate for example.
- */
-
-// template<>
-// inline
-// double PL(bernoulli_covariates & model,
-//           SBM & membership,
-//           bernoulli_covariates::network & net)
-
-
-
-
-
-/* If you have defined m_step(SBM_sym &, bernoulli_covariates &, bernoulli_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of SBM_sym, use it.
- *
- * See poisson_covariate for example.
- */
-
-// template<>
-// inline
-// double PL(bernoulli_covariates & model,
-//           SBM_sym & membership,
-//           bernoulli_covariates::network & net)
-
-
-
-
-
-/* If you have defined m_step(LBM &, bernoulli_covariates &, bernoulli_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have direct formula to compute PL, without loops over (i,j,q,l), in
- * the case of LBM, use it.
- *
- * See poisson_covariate for example.
- */
-
-// template<>
-// inline
-// double PL(bernoulli_covariates & model,
-//           LBM & membership,
-//           bernoulli_covariates::network & net)
-
 
 
 
@@ -423,7 +284,6 @@ vec bernoulli_covariates::to_vector()
 
 
 
-
 /* If m_step(SBM &, bernoulli_covariates &, bernoulli_covariates::network) is not defined
  * Then
  *     Usefull, Mandatory
@@ -445,7 +305,6 @@ bernoulli_covariates::bernoulli_covariates(SBM & membership, const vec & vectori
     n_parameters = vectorized.n_elem;
     symmetric = false;
 }
-
 
 
 
@@ -475,7 +334,6 @@ bernoulli_covariates::bernoulli_covariates(SBM_sym & membership, const vec & vec
 
 
 
-
 /* If m_step(LBM &, bernoulli_covariates &, bernoulli_covariates::network) is not defined
  * Then
  *     Usefull, Mandatory
@@ -498,7 +356,6 @@ bernoulli_covariates::bernoulli_covariates(LBM & membership, const vec & vectori
     n_parameters = vectorized.n_elem;
     symmetric=false;
 }
-
 
 
 
@@ -532,195 +389,142 @@ double maximum_step_in_direction(membership_type & membership, bernoulli_covaria
 
 
 
+// Matrix forms of the E step, PL and grad: F = A o C - log(1 + exp(C)), R = A - sigmo(C),
+// C = m_ql + sum_k beta_k X_k, null out of the likelihood; sym: F and R symmetric, pairs q <= l
 
-/* If you have defined m_step(SBM &, bernoulli_covariates &, bernoulli_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of SBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-// template<>
-// inline
-// vec grad(bernoulli_covariates & model,
-//          SBM & membership,
-//          bernoulli_covariates::network & net)
-// {
-// }
-
-
-
-
-
-/* If you have defined m_step(SBM_sym &, bernoulli_covariates &, bernoulli_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of SBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-// template<>
-// inline
-// vec grad(bernoulli_covariates & model,
-//          SBM_sym & membership,
-//          bernoulli_covariates::network & net)
-// {
-// }
-
-
-
-
-
-/* If you have defined m_step(LBM &, bernoulli_covariates &, bernoulli_covariates::network &)
- * Then
- *     Useless
- * Else
- *     Usefull, Optional
- *
- * If you have a direct formula to compute the gradient of PL in respect to your
- * parameters vectors without loops over (i,j,q,l), in the case of LBM, use it.
- *
- * See poisson_covariates for example.
- */
-
-// template<>
-// inline
-// vec grad(bernoulli_covariates & model,
-//          LBM & membership,
-//          bernoulli_covariates::network & net)
-// {
-// }
-
-
-/* If one of the following specialization
- *     - grad(bernoulli_covariates &, LBM &, bernoulli_covariates::network)
- *     - grad(bernoulli_covariates &, SBM &, bernoulli_covariates::network)
- *     - grad(bernoulli_covariates &, SBM_sym &, bernoulli_covariates::network)
- *   is Usefull and not defined
- * Then
- *     Usefull, Optional
- * Else
- *     Useless
- *
- * The gradient of logf(i,j,q,l) in respect to the parameter vector.
- */
+inline
+mat bc_F(double m_ql, const mat & B, const mat & A, const uvec & out)
+{
+    mat C = B + m_ql;
+    mat F = A % C - log1p(exp(C));
+    F.elem(out).zeros();
+    return F;
+}
 
 template<>
 inline
-vec grad_logf(bernoulli_covariates & model,
-              bernoulli_covariates::network & net,
-              unsigned int i,
-              unsigned int j,
-              unsigned int q,
-              unsigned int l)
+void e_fixed_step(SBM & membership, bernoulli_covariates & model, bernoulli_covariates::network & net, mat & lZ)
 {
-    unsigned int m_n=(model.symmetric) ?
-        model.m.n_rows*(model.m.n_rows+1)/2
-        :
-        model.m.n_elem;
-
-    unsigned int m_k=model.m.n_rows*l+q;
-
-    if(model.symmetric)
-    {
-        if(q>l)
+    mat B = compute_B(model.beta, net.covariates);
+    const mat & Z = membership.Z;
+    for(unsigned int q = 0; q < Z.n_cols; q++)
+        for(unsigned int l = 0; l < Z.n_cols; l++)
         {
-            unsigned int p=q;
-            q=l;
-            l=p;
+            mat F = bc_F(model.m(q,l), B, net.adj, net.unobsZD);
+            lZ.col(q) += F * Z.col(l);
+            lZ.col(l) += F.t() * Z.col(q);
         }
-        
-        m_k=(2*model.m.n_rows-1-q)*q/2+l;
-    }
-
-    colvec yij = net.covariates.tube(i,j);
-    double c = model.m(q,l)+vec((model.beta.t() * yij))(0);
-    double constante = net.adj(i,j)-sigmo(c);
-
-    vec out(model.n_parameters);
-    for(unsigned p=0;p<m_n;p++)
-    {
-        if(p==m_k)
-            out(p)=constante;
-        else
-            out(p)=0;
-    }
-
-    out.subvec(m_n,out.n_elem-1) = constante * yij;
-
-    return out;
 }
 
+template<>
+inline
+void e_fixed_step(SBM_sym & membership, bernoulli_covariates & model, bernoulli_covariates::network & net, mat & lZ)
+{
+    mat B = compute_B(model.beta, net.covariates);
+    const mat & Z = membership.Z;
+    for(unsigned int q = 0; q < Z.n_cols; q++)
+        for(unsigned int l = q; l < Z.n_cols; l++)
+        {
+            mat F = bc_F(model.m(q,l), B, net.adj, net.unobsZD); // symmetric
+            lZ.col(q) += F * Z.col(l);
+            if(l != q) lZ.col(l) += F * Z.col(q);
+        }
+}
 
+template<>
+inline
+void e_fixed_step(LBM & membership, bernoulli_covariates & model, bernoulli_covariates::network & net, mat & lZ1, mat & lZ2)
+{
+    mat B = compute_B(model.beta, net.covariates);
+    for(unsigned int q = 0; q < membership.Z1.n_cols; q++)
+        for(unsigned int l = 0; l < membership.Z2.n_cols; l++)
+        {
+            mat F = bc_F(model.m(q,l), B, net.adj, net.unobs);
+            lZ1.col(q) += F * membership.Z2.col(l);
+            lZ2.col(l) += F.t() * membership.Z1.col(q);
+        }
+}
 
+// sum over (q, l) of Z1_q' F_ql Z2_l and, if with_grad, dm_ql = Z1_q' R_ql Z2_l and
+// dbeta_k = sum of X_k o G, G = sum over (q, l) of (Z1_q Z2_l') o R_ql: one exp per pair
+inline
+double bc_eval(bernoulli_covariates & model, const mat & Z1, const mat & Z2, bernoulli_covariates::network & net,
+               const uvec & out, bool sym, bool with_grad, mat & dm, vec & dbeta)
+{
+    mat B = compute_B(model.beta, net.covariates);
+    double value = 0;
+    mat G;
+    if(with_grad)
+    {
+        dm.zeros(Z1.n_cols, Z2.n_cols);
+        G.zeros(B.n_rows, B.n_cols);
+    }
+    for(unsigned int q = 0; q < Z1.n_cols; q++)
+        for(unsigned int l = sym ? q : 0; l < Z2.n_cols; l++)
+        {
+            double w = sym && l != q ? 2 : 1;
+            mat C = B + model.m(q,l);
+            mat E = exp(C);
+            mat F = net.adj % C - log1p(E);
+            F.elem(out).zeros();
+            value += w * dot(Z1.col(q), F * Z2.col(l));
+            if(!with_grad) continue;
+            mat R = net.adj - (1 - 1/(1 + E));
+            R.elem(out).zeros();
+            dm(q,l) = dot(Z1.col(q), R * Z2.col(l));
+            if(sym) dm(l,q) = dm(q,l);
+            G += w * (Z1.col(q) * Z2.col(l).t()) % R;
+        }
+    if(with_grad)
+    {
+        dbeta.set_size(net.covariates.n_slices);
+        for(unsigned int k = 0; k < net.covariates.n_slices; k++)
+            dbeta(k) = accu(G % net.covariates.slice(k));
+    }
+    return value;
+}
 
-
-/* If grad_logf(bernoulli_covariates &,
- *         bernoulli_covariates::network &,
- *         unsigned int,
- *         unsigned int,
- *         unsigned int,
- *         unsigned int)
- *    is Usefull and not defined
- * Then
- *     Usefull, Mandatory
- * Else
- *     Useless
- *
- *
- * The derivative of logf(i,j,q,l) in respect to the k-th parameters of the
- * parameter vector.
- *
- * See naive_bernoulli for example.
- */
-
-// inline
-// double grad_logf(bernoulli_covariates & model,
-//                  bernoulli_covariates::network & net,
-//                  unsigned int i,
-//                  unsigned int j,
-//                  unsigned int q,
-//                  unsigned int l,
-//                  unsigned int k)
-// {
-// }
-
-
-
-
-
-/* If one of the following specialization
- *     - PL(bernoulli_covariates &, SBM &, bernoulli_covariates::network)
- *     - PL(bernoulli_covariates &, SBM_sym &, bernoulli_covariates::network)
- *     - PL(bernoulli_covariates &, LBM &, bernoulli_covariates::network)
- *   is Usefull and not definied
- * Then
- *     Usefull, Mandatory
- * Else
- *     Useless
- *
- * logf(i,j,q,l) see notations.
- */
+// PL and its gradient for each membership
+inline
+double bc_eval(bernoulli_covariates & model, SBM & membership, bernoulli_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dm; vec dbeta;
+    double value = bc_eval(model, membership.Z, membership.Z, net, net.unobsZD, false, with_grad, dm, dbeta);
+    if(with_grad) g = join_cols(vectorise(dm), dbeta);
+    return value;
+}
 
 inline
-double logf(bernoulli_covariates & model,
-            bernoulli_covariates::network & net,
-            unsigned int i,
-            unsigned int j,
-            unsigned int q,
-            unsigned int l)
+double bc_eval(bernoulli_covariates & model, SBM_sym & membership, bernoulli_covariates::network & net, bool with_grad, vec & g)
 {
-    colvec yij = net.covariates.tube(i,j);
-    double c = model.m(q,l)+vec((model.beta.t() * yij))(0);
-    return net.adj(i,j)*c + log(1-sigmo(c));
+    mat dm; vec dbeta;
+    double value = bc_eval(model, membership.Z, membership.Z, net, net.unobsZD, true, with_grad, dm, dbeta);
+    // i < j: off-diagonal blocks counted once in vech, diagonal blocks and beta halved
+    if(with_grad)
+    {
+        dm.diag() /= 2;
+        g = join_cols(vech(dm), dbeta / 2);
+    }
+    return value / 2;
 }
+
+inline
+double bc_eval(bernoulli_covariates & model, LBM & membership, bernoulli_covariates::network & net, bool with_grad, vec & g)
+{
+    mat dm; vec dbeta;
+    double value = bc_eval(model, membership.Z1, membership.Z2, net, net.unobs, false, with_grad, dm, dbeta);
+    if(with_grad) g = join_cols(vectorise(dm), dbeta);
+    return value;
+}
+
+#define BC_PL_GRAD(membership_type) \
+template<> inline double PL(bernoulli_covariates & model, membership_type & membership, bernoulli_covariates::network & net) \
+{ vec g; return bc_eval(model, membership, net, false, g); } \
+template<> inline vec grad(bernoulli_covariates & model, membership_type & membership, bernoulli_covariates::network & net) \
+{ vec g; bc_eval(model, membership, net, true, g); return g; } \
+template<> inline double PL_maybe_grad(bernoulli_covariates & model, membership_type & membership, bernoulli_covariates::network & net, vec & g, bool & with_grad) \
+{ with_grad = true; return bc_eval(model, membership, net, true, g); }
+BC_PL_GRAD(SBM)
+BC_PL_GRAD(SBM_sym)
+BC_PL_GRAD(LBM)
+#undef BC_PL_GRAD

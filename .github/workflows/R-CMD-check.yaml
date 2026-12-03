@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    # draft PRs are not checked: CI runs when the PR is ready for review, then on each push
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   schedule:
     # weekly, to catch breakages coming from R-devel or from the dependencies
@@ -15,6 +17,7 @@ permissions: read-all
 
 jobs:
   R-CMD-check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.config.os }}
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
