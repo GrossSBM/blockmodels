@@ -21,7 +21,7 @@ test_that("multiplex ICL uses log(n(n-1)) in its penalty", {
   n <- 30; L <- 2
   adj <- lapply(1:L, function(l) matrix(rbinom(n * n, 1, .3), n, n))
   for (ctor in c("BM_bernoulli_multiplex", "BM_bernoulli_multiplex_independent")) {
-    m <- get(ctor)("SBM", adj, verbosity = 0, plotting = "", explore_min = 3, explore_max = 3)
+    m <- get(ctor)("SBM", adj, verbosity = 0, plotting = "", explore_min = 3, explore_max = 3, ncores = 1)
     m$estimate()
     for (Q in seq_along(m$ICL)) {
       expected <- m$PL[Q] - .5 * (m$model_parameters[[Q]]$n_parameters * log(n * (n - 1)) +
@@ -45,7 +45,7 @@ test_that("gaussian_multivariate counts L(L+1)/2 parameters for Sigma", {
   adjs <- list(SBM = adj_sq, SBM_sym = adj_sym, LBM = adj_rect)
   for (membership in names(adjs)) {
     m <- BM_gaussian_multivariate(membership, adjs[[membership]], verbosity = 0,
-                                  plotting = "", explore_min = 3, explore_max = 3)
+                                  plotting = "", explore_min = 3, explore_max = 3, ncores = 1)
     m$estimate()
     fitted <- which(!vapply(m$memberships, is.null, logical(1)))
     expect_gt(length(fitted), 0)
