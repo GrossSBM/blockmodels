@@ -11,6 +11,6 @@ parameters and node membership}
     MODEL_ARG)}
 \arguments{
     MEMBERSHIP_ARG_ITEM
-    MULTIVARIATE_MODEL_ARG_ITEM
+    MULTIVARIATE_MODEL_NA_DEP_ARG_ITEM
     MODEL_ARG_ITEM
 }

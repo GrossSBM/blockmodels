@@ -1,6 +1,5 @@
 
 test_that("BM_bernoulli_multiplex SBM handles partial NA", {
-  skip("To be implemented in the future.")
   set.seed(141)
   npc <- 10
   Q <- 2
@@ -33,7 +32,6 @@ test_that("BM_bernoulli_multiplex SBM handles partial NA", {
 })
 
 test_that("BM_gaussian_multivariate SBM handles partial NA", {
-  skip("To be implemented in the future.")
   set.seed(151)
 
   npc <- 10
@@ -106,14 +104,22 @@ test_that("BM_gaussian_multivariate_independent_homoscedastic SBM handles partia
   expect_no_error(model$estimate())
 })
 
-test_that("Gaussian multivariate SBM models fail gracefully when all values are NA", {
-  skip("To be implemented in the future.")
+test_that("Gaussian multivariate SBM model fails gracefully when all values are NA", {
   n <- 20
   M1 <- matrix(NA_real_, n, n)
   M2 <- matrix(NA_real_, n, n)
 
-  model_mv <- BM_gaussian_multivariate("SBM", list(M1, M2), plotting = "", explore_min = 2, explore_max = 2, ncores = 1, verbosity = 0)
-  expect_error(model_mv$estimate(), "No valid edges in adjacency matrix. They are all NAs\\.")
+  expect_error(
+    BM_gaussian_multivariate("SBM", list(M1, M2), plotting = "", explore_min = 2, explore_max = 2, ncores = 1, verbosity = 0),
+    "The layer 1 has no observed value"
+  )
+})
+
+test_that("Independent gaussian multivariate SBM models fail gracefully when all values are NA", {
+  skip("To be implemented in the future.")
+  n <- 20
+  M1 <- matrix(NA_real_, n, n)
+  M2 <- matrix(NA_real_, n, n)
 
   model_mvi <- BM_gaussian_multivariate_independent("SBM", list(M1, M2), plotting = "", explore_min = 2, explore_max = 2, ncores = 1, verbosity = 0)
   expect_error(model_mvi$estimate(), "No valid edges in adjacency matrix. They are all NAs\\.")
@@ -129,16 +135,15 @@ test_that("Multivariate models reject NA in the adjacency matrices with an expli
   B1 <- 1 * (M1 > 0)
   B2 <- 1 * (M2 > 0)
 
-  for (model_class in c("BM_gaussian_multivariate", "BM_gaussian_multivariate_independent", "BM_gaussian_multivariate_independent_homoscedastic")) {
+  for (model_class in c("BM_gaussian_multivariate_independent", "BM_gaussian_multivariate_independent_homoscedastic")) {
     expect_error(
       get(model_class)("SBM", list(M1, M2), plotting = "", ncores = 1, verbosity = 0),
-      "not supported for multivariate models"
+      "not supported for this multivariate model"
     )
   }
-  expect_error(
-    BM_bernoulli_multiplex("SBM", list(B1, B2), plotting = "", ncores = 1, verbosity = 0),
-    "not supported for multivariate models"
-  )
+  # the dependent multiplex models accept them (marginal likelihood of the observed layers)
+  expect_no_error(BM_gaussian_multivariate("SBM", list(M1, M2), plotting = "", ncores = 1, verbosity = 0))
+  expect_no_error(BM_bernoulli_multiplex("SBM", list(B1, B2), plotting = "", ncores = 1, verbosity = 0))
 })
 
 test_that("Models with covariates reject NA in the covariates with an explicit error", {

@@ -10,6 +10,14 @@ BM_bernoulli_multiplex <-
                                    adj = adj,
                                    ...)
                   .self$postinit()
+                  .self$check_partially_observed()
+                },
+                # Missing values: the dyads observed on at least one layer
+                # contribute through the marginal probability of their observed layers
+                accepts_NA = function() { TRUE },
+                observed_dyads = function()
+                {
+                  Reduce(`|`, lapply(adj, function(a) !is.na(a)))
                 },
                 plot_parameters = function(Q)
                 {
@@ -58,6 +66,9 @@ BM_bernoulli_multiplex <-
                   for(k in 1:length(adj))
                   {
                     ret[[k]] <- adj[[k]]-pred[[k]]
+                    # null residuals on the missing entries: they must not
+                    # drive the initializations (splits of the groups)
+                    ret[[k]][is.na(ret[[k]])] <- 0
                   }
                   return(ret)
                 } 

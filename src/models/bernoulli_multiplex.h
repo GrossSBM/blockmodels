@@ -1,9 +1,20 @@
-
 /*
- * This is package skeleton for bernoulli_multiplex model
+ * Multiplex binary network with dependent layers.
  *
- * You should delete this header when the bernoulli_multiplex model is ready for use to avoid
- * any confusion
+ * The network has d layers on the same dyads. A dyad carries the combination
+ * k in {0, ..., 2^d - 1} of its values over the layers (bit d-1-s for the
+ * layer s) and, given the blocks q of i and l of j, P(k) = pi(k)(q,l).
+ *
+ * Missing values (NA), see notes/NA_dependent_multiplex.tex: the missingness
+ * is assumed ignorable (MAR). A dyad carries a partial pattern p (the layers
+ * observed on the dyad and their values) and contributes through its
+ * marginal probability P(p) = sum of pi(k) over the full patterns k
+ * compatible with p. A dyad observed on no layer does not contribute. The
+ * M step has then no closed form: it is done by inner EM (minorize-maximize)
+ * iterations, warm started from the pi of the previous M step.
+ *
+ * Without NA, the partial patterns are the full patterns, and the E and M
+ * steps are the closed forms of the complete data.
  */
 
 class bernoulli_multiplex
@@ -14,15 +25,21 @@ class bernoulli_multiplex
     {
         public:
         unsigned int n_layers;
-        // indicator of each combination of values over the layers, and its diagonal
+        bool has_na;
+        // The partial patterns p occurring in the data (on the dyads observed
+        // on at least one layer), as bit masks (bit n_layers-1-s for the layer
+        // s): obs(p) the observed layers, val(p) their values. Without NA, the
+        // full patterns, in increasing order of k = val(p).
+        uvec obs;
+        uvec val;
+        // indicator A^p of the dyads of partial pattern p, and its diagonal
         field<mat> adj_indicator;
         field<vec> indicator_diag;
-        // present(k) is false when the k-th combination of values over the
-        // layers is never observed: its probability is then 0 and it is
-        // skipped in the E and M steps (0 * log(0) would give NaN).
-        // presentZD: the same without the diagonal (SBM and SBM_sym)
-        uvec present;
+        // presentZD(p) is false when the pattern p only occurs on the diagonal,
+        // which is not used by SBM and SBM_sym: it is then skipped
         uvec presentZD;
+        // the full patterns k compatible with p
+        field<uvec> compatible;
 
         network(Rcpp::List & network_from_R)
         {
@@ -32,33 +49,70 @@ class bernoulli_multiplex
             for(unsigned int s=0; s<n_layers; s++)
                 adj[s] = Rcpp::as<mat>(adj_list[s]);
 
-            unsigned int K=(1U << n_layers);
-            adj_indicator.set_size(K);
-            indicator_diag.set_size(K);
-            present.set_size(K);
-            presentZD.set_size(K);
-            for(unsigned int k=0;k<K;k++)
+            unsigned int n_rows = adj[0].n_rows, n_cols = adj[0].n_cols;
+            uword N = (uword) n_rows * n_cols;
+            uword K = (1U << n_layers);
+            uword all_layers = K - 1;
+
+            // partial pattern of each dyad, coded obs * K + val (K * K: no layer observed)
+            const uword none = K * K;
+            std::vector<uword> code(N);
+            std::map<uword, uword> index; // code -> p (ordered by code)
+            has_na = false;
+            for(uword e=0; e<N; e++)
             {
-                adj_indicator(k).ones(adj[0].n_rows, adj[0].n_cols);
-                for(unsigned int s=0;s<n_layers;s++)
+                uword o = 0, v = 0;
+                for(unsigned int s=0; s<n_layers; s++)
                 {
-                    if((k >> (n_layers-1-s)) & 1U)
-                        adj_indicator(k) %= adj[s];
-                    else
-                        adj_indicator(k) %= 1 - adj[s];
+                    double x = adj[s](e);
+                    if(!std::isfinite(x)) continue;
+                    uword bit = 1U << (n_layers-1-s);
+                    o |= bit;
+                    if(x != 0) v |= bit;
                 }
-                indicator_diag(k) = adj_indicator(k).diag();
-                double total = accu(adj_indicator(k));
-                present(k) = total > 0 ? 1 : 0;
-                presentZD(k) = total - accu(indicator_diag(k)) > 0 ? 1 : 0;
+                if(o != all_layers) has_na = true;
+                code[e] = (o == 0) ? none : o * K + v;
+                if(o != 0) index[code[e]] = 0;
+            }
+            if(index.empty())
+                Rcpp::stop("No valid edges in adjacency matrices. They are all NAs.");
+
+            uword n_patterns = 0;
+            for(auto & it : index) it.second = n_patterns++;
+
+            obs.set_size(n_patterns);
+            val.set_size(n_patterns);
+            adj_indicator.set_size(n_patterns);
+            indicator_diag.set_size(n_patterns);
+            presentZD.set_size(n_patterns);
+            compatible.set_size(n_patterns);
+            for(auto & it : index)
+            {
+                uword p = it.second;
+                obs(p) = it.first / K;
+                val(p) = it.first % K;
+                adj_indicator(p).zeros(n_rows, n_cols);
+                std::vector<uword> c;
+                for(uword k=0; k<K; k++)
+                    if((k & obs(p)) == val(p))
+                        c.push_back(k);
+                compatible(p) = conv_to<uvec>::from(c);
+            }
+            for(uword e=0; e<N; e++)
+                if(code[e] != none)
+                    adj_indicator(index[code[e]])(e) = 1;
+            for(uword p=0; p<n_patterns; p++)
+            {
+                indicator_diag(p) = adj_indicator(p).diag();
+                presentZD(p) = accu(adj_indicator(p)) - accu(indicator_diag(p)) > 0 ? 1 : 0;
             }
         }
 
-        // I_k Z, or I_k' Z if t (zd: diagonal excluded)
-        mat IZ(unsigned int k, const mat & Z, bool zd, bool t) const
+        // A^p Z, or A^p' Z if t (zd: diagonal excluded)
+        mat IZ(unsigned int p, const mat & Z, bool zd, bool t) const
         {
-            mat out = t ? mat(adj_indicator(k).t() * Z) : mat(adj_indicator(k) * Z);
-            if(zd) out -= Z.each_col() % indicator_diag(k);
+            mat out = t ? mat(adj_indicator(p).t() * Z) : mat(adj_indicator(p) * Z);
+            if(zd) out -= Z.each_col() % indicator_diag(p);
             return out;
         }
     };
@@ -66,46 +120,42 @@ class bernoulli_multiplex
     // parameters
     unsigned int n_parameters;
 
-    /* Here you must put the bernoulli_multiplex model parameters */
+    // pi(k)(q,l): probability of the combination k of values over the layers
+    // in the block pair (q,l)
     field<mat> pi;
-    
+
     unsigned int d; //pour avoir le nombre de reseaux
+
+    // true once pi has been set by an M step (warm start of the inner
+    // iterations of the M step with missing values)
+    bool fitted;
 
     bernoulli_multiplex(SBM & membership, bernoulli_multiplex::network & net)
     {
-        /* Here you must intialize the number of parameters (n_parameters) and
-         * your model parameters, knowing the membership and the network in the
-         * SBM case
-         */
-         n_parameters =((1U << net.n_layers)-1) * membership.Z.n_cols * membership.Z.n_cols; 
+         n_parameters =((1U << net.n_layers)-1) * membership.Z.n_cols * membership.Z.n_cols;
          pi.set_size(1U << net.n_layers);
          d=net.n_layers;
+         fitted=false;
          for (unsigned int k=0; k<pi.n_elem;k++)
              pi(k).set_size(membership.Z.n_cols,membership.Z.n_cols);
     }
-    
+
     bernoulli_multiplex(SBM_sym & membership, bernoulli_multiplex::network & net)
     {
-        /* Here you must intialize the number of parameters (n_parameters) and
-         * your model parameters, knowing the membership and the network in the
-         * SBM_sym case
-         */
          n_parameters = ((1U << net.n_layers)-1) * membership.Z.n_cols*(membership.Z.n_cols+1)/2;
          pi.set_size(1U << net.n_layers);
          d=net.n_layers;
+         fitted=false;
          for (unsigned int k=0; k<pi.n_elem;k++)
              pi(k).set_size(membership.Z.n_cols,membership.Z.n_cols);
     }
-    
+
     bernoulli_multiplex(LBM & membership, bernoulli_multiplex::network & net)
     {
-        /* Here you must intialize the number of parameters (n_parameters) and
-         * your model parameters, knowing the membership and the network in the
-         * LBM case 
-         */
          n_parameters = ((1U << net.n_layers)-1) * membership.Z1.n_cols*membership.Z2.n_cols;
          pi.set_size(1U << net.n_layers);
          d=net.n_layers;
+         fitted=false;
          for (unsigned int k=0; k<pi.n_elem;k++)
              pi(k).set_size(membership.Z1.n_cols,membership.Z2.n_cols);
     }
@@ -116,14 +166,10 @@ class bernoulli_multiplex
         Rcpp::List values;
         values["n_parameters"] = n_parameters;
 
-        /* Here you must define the export way of your model parameters in the
-         * list values. This is this list which is returned to R. */
         Rcpp::List pi_as_list;
- 
 
         for(unsigned int k=0;k<pi.n_elem;k++)
-        {         
-		
+        {
                 char name[64];
                 for(unsigned int t=0; t<64; name[t++]=0);
                 for (unsigned int s=0;s<d;s++)
@@ -133,12 +179,11 @@ class bernoulli_multiplex
                     else
                         name[s]='0';
                 }
-	   
+
             pi_as_list[name]=pi(k);
         }
         values["pi"] = pi_as_list;
-        
-  
+
         return values;
     }
 
@@ -176,47 +221,156 @@ class bernoulli_multiplex
 
 
 
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} (logf(i,j,q,l) + logf(j,i,l,q)
- *
- * This is usefull for SBM. See bernoulli and poisson for example.
- */
-
-template<>
+/* P(p)(q,l): marginal probability of the partial pattern p in the block pair
+ * (q,l), sum of pi(k) over the full patterns k compatible with p (pi(k) itself
+ * for a full pattern k) */
 inline
-void e_fixed_step(SBM & membership,
-                  bernoulli_multiplex & model,
-                   bernoulli_multiplex::network & net,
-                   mat & lZ)
+mat bm_P(const bernoulli_multiplex & model,
+         const bernoulli_multiplex::network & net,
+         uword p)
 {
-        for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
-        {
-           if (!net.presentZD(k)) continue;
-           lZ+=net.IZ(k, membership.Z, true, false) * log(model.pi(k).t())
-              + net.IZ(k, membership.Z, true, true) * log(model.pi(k));
-        }
+    const uvec & c = net.compatible(p);
+    mat P = model.pi(c(0));
+    for(uword i=1; i<c.n_elem; i++)
+        P += model.pi(c(i));
+    return P;
+}
 
+
+
+/* M step, from the expected numbers Np(p) of dyads of partial pattern p in the
+ * block pairs, for the patterns p used (used(p) != 0), and their sum N.
+ * Returns PL = sum_p < Np(p), log P(p) > at the new pi.
+ *
+ * Without NA: pi(k) = N^k / N.
+ *
+ * With NA (notes, eq. MM): the count of a partial pattern p is shared among
+ * its compatible full patterns proportionally to their current probabilities,
+ *     pi(k) <- pi(k) / N * sum_{p : k compatible with p} Np(p) / P(p),
+ * iterated to convergence. Each iteration increases PL, which is concave in pi:
+ * the iterations converge to its maximum. A pattern k compatible with no used
+ * pattern p gets pi(k) = 0. */
+inline
+double bm_m_step(bernoulli_multiplex & model,
+                 const bernoulli_multiplex::network & net,
+                 const field<mat> & Np,
+                 const uvec & used,
+                 const mat & N)
+{
+    unsigned int K = model.pi.n_elem;
+    double PL = 0;
+    bool warm = model.fitted;
+    model.fitted = true;
+
+    if(!net.has_na)
+    {
+        for(unsigned int k=0; k<K; k++)
+            model.pi(k).zeros(size(N));
+        for(uword p=0; p<Np.n_elem; p++)
+        {
+            if(!used(p)) continue;
+            unsigned int k = net.val(p);
+            model.pi(k) = Np(p) / N;
+            PL += accu(Np(p) % log(model.pi(k)));
+        }
+        return PL;
+    }
+
+    // first iteration from the uniform distribution
+    auto uniform_start = [&]() {
+        for(unsigned int k=0; k<K; k++)
+            model.pi(k).zeros(size(N));
+        for(uword p=0; p<Np.n_elem; p++)
+        {
+            if(!used(p)) continue;
+            const uvec & c = net.compatible(p);
+            mat share = Np(p) / c.n_elem;
+            for(uword i=0; i<c.n_elem; i++)
+                model.pi(c(i)) += share;
+        }
+        for(unsigned int k=0; k<K; k++)
+            model.pi(k) /= N;
+    };
+
+    field<mat> P(Np.n_elem);
+    auto objective = [&]() {
+        double F = 0;
+        for(uword p=0; p<Np.n_elem; p++)
+        {
+            if(!used(p)) continue;
+            P(p) = bm_P(model, net, p);
+            F += accu(Np(p) % log(P(p)));
+        }
+        return F;
+    };
+
+    // warm start from the previous pi (positive on the patterns compatible
+    // with the used ones), unless it is not usable
+    if(!warm)
+        uniform_start();
+    PL = objective();
+    if(!std::isfinite(PL))
+    {
+        uniform_start();
+        PL = objective();
+    }
+
+    field<mat> R(K);
+    for(unsigned int it=0; it<INNER_EM_ITER_MAX; it++)
+    {
+        for(unsigned int k=0; k<K; k++)
+            R(k).zeros(size(N));
+        for(uword p=0; p<Np.n_elem; p++)
+        {
+            if(!used(p)) continue;
+            const uvec & c = net.compatible(p);
+            mat r = Np(p) / P(p);
+            for(uword i=0; i<c.n_elem; i++)
+                R(c(i)) += r;
+        }
+        for(unsigned int k=0; k<K; k++)
+            model.pi(k) = model.pi(k) % R(k) / N;
+
+        double PL_new = objective();
+        double gain = PL_new - PL;
+        PL = PL_new;
+        if(gain <= TOL_INNER_EM * std::max(1.0, std::abs(PL)))
+            break;
+    }
+
+    return PL;
 }
 
 
 
 
 
-/* Usefull, Optional
+/* E step
  *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} logf(i,j,q,l)
- *
- * This is usefull for SBM_sym. See bernoulli and poisson for example.
+ * forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} (logf(i,j,q,l) + logf(j,i,l,q))
+ * with logf(i,j,q,l) = log P(p_ij)(q,l), p_ij the partial pattern of (i,j)
  */
+
+template<>
+inline
+void e_fixed_step(SBM & membership,
+                  bernoulli_multiplex & model,
+                  bernoulli_multiplex::network & net,
+                  mat & lZ)
+{
+        for(unsigned int p=0;p<net.adj_indicator.n_elem;p++)
+        {
+           if (!net.presentZD(p)) continue;
+           mat lP = log(bm_P(model, net, p));
+           lZ+=net.IZ(p, membership.Z, true, false) * lP.t()
+              + net.IZ(p, membership.Z, true, true) * lP;
+        }
+
+}
+
+
+
+/* forall i,q ; lZ_{iq} += \sum_{jl} Z_{jl} logf(i,j,q,l) */
 
 template<>
 inline
@@ -226,29 +380,18 @@ void e_fixed_step(SBM_sym & membership,
                    mat & lZ)
 {
 
-        for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
+        for(unsigned int p=0;p<net.adj_indicator.n_elem;p++)
         {
-           if (!net.presentZD(k)) continue;
-           lZ+=net.IZ(k, membership.Z, true, false) * log(model.pi(k).t());
-              
-  
+           if (!net.presentZD(p)) continue;
+           lZ+=net.IZ(p, membership.Z, true, false) * log(bm_P(model, net, p).t());
         }
 
 }
 
 
 
-
-
-/* Usefull, Optional
- *
- * If you have direct formula to compute the following form, use it, else skip
- * this definition and delete this definition.
- *
- * forall i,q ; lZ1_{iq} += \sum_{jl} Z2_{jl} logf(i,j,q,l)
+/* forall i,q ; lZ1_{iq} += \sum_{jl} Z2_{jl} logf(i,j,q,l)
  * forall j,l ; lZ2_{jl} += \sum_{iq} Z1_{iq} logf(i,j,q,l)
- *
- * This is usefull for LBM. See bernoulli and poisson for example.
  */
 
 template<>
@@ -259,30 +402,19 @@ void e_fixed_step(LBM & membership,
                    mat & lZ1,
                    mat & lZ2)
 {
-        for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
+        for(unsigned int p=0;p<net.adj_indicator.n_elem;p++)
         {
-           if (!net.present(k)) continue;
-           lZ1+=net.IZ(k, membership.Z2, false, false) * log(model.pi(k).t());
-           lZ2+=net.IZ(k, membership.Z1, false, true) * log(model.pi(k));
-  
-        }  
+           mat lP = log(bm_P(model, net, p));
+           lZ1+=net.IZ(p, membership.Z2, false, false) * lP.t();
+           lZ2+=net.IZ(p, membership.Z1, false, true) * lP;
+        }
 
 }
 
 
 
-
-
-/* Usefull, Optional
- *
- * If you have a explicit formula to compute the maximum of PL in respect to
- * model parameters, knowing the membership, use it, else skip and delete this
- * definition. In the case of SBM.
- *
- * This function must return PL in the maximum.
- * 
- * This is usefull for SBM. See bernoulli and poisson for example.
- */
+/* M step: returns PL at the maximum (with NA, at the end of the inner
+ * iterations) */
 
 template<>
 inline
@@ -290,42 +422,28 @@ double m_step(SBM & membership,
                bernoulli_multiplex & model,
                bernoulli_multiplex::network & net)
 {
-        
-        double PL=0;
-        mat N = sum(membership.Z,0).t() * sum(membership.Z,0) - membership.Z.t() * membership.Z; // Z' M Z, M without diagonal
-
-        for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
+        field<mat> Np(net.adj_indicator.n_elem);
+        for(unsigned int p=0;p<net.adj_indicator.n_elem;p++)
         {
-               if (!net.presentZD(k))
-               {
-                   model.pi(k).zeros();
-                   continue;
-               }
-               mat machin = membership.Z.t() * net.IZ(k, membership.Z, true, false);
-               model.pi(k) = (machin) / N; 
-
-               PL+=accu(machin % log(model.pi(k)));
-
+               if (!net.presentZD(p)) continue;
+               Np(p) = membership.Z.t() * net.IZ(p, membership.Z, true, false);
         }
 
-       return(PL);
+        mat N;
+        if(net.has_na)
+        {
+            // expected number of dyads observed on at least one layer
+            N.zeros(membership.Z.n_cols, membership.Z.n_cols);
+            for(unsigned int p=0;p<Np.n_elem;p++)
+                if (net.presentZD(p)) N += Np(p);
+        }
+        else
+            N = sum(membership.Z,0).t() * sum(membership.Z,0) - membership.Z.t() * membership.Z; // Z' M Z, M without diagonal
 
+        return bm_m_step(model, net, Np, net.presentZD, N);
 }
 
 
-
-
-
-/* Usefull, Optional
- *
- * If you have a explicit formula to compute the maximum of PL in respect to
- * model parameters, knowing the membership, use it, else skip and delete this
- * definition. In the case of SBM_sym.
- *
- * This function must return PL in the maximum.
- * 
- * This is usefull for SBM_sym. See bernoulli and poisson for example.
- */
 
 template<>
 inline
@@ -333,26 +451,12 @@ double m_step(SBM_sym & membership,
                bernoulli_multiplex & model,
                bernoulli_multiplex::network & net)
 {
-      
-       return m_step<SBM>(membership,model,net)/2;
 
+       return m_step<SBM>(membership,model,net)/2;
 
 }
 
 
-
-
-
-/* Usefull, Optional
- *
- * If you have a explicit formula to compute the maximum of PL in respect to
- * model parameters, knowing the membership, use it, else skip and delete this
- * definition. In the case of LBM.
- *
- * This function must return PL in the maximum.
- * 
- * This is usefull for LBM. See bernoulli and poisson for example.
- */
 
 template<>
 inline
@@ -360,27 +464,21 @@ double m_step(LBM & membership,
                bernoulli_multiplex & model,
                bernoulli_multiplex::network & net)
 {
+        field<mat> Np(net.adj_indicator.n_elem);
+        for(unsigned int p=0;p<net.adj_indicator.n_elem;p++)
+               Np(p) = membership.Z1.t() * net.adj_indicator(p) * membership.Z2;
 
-        double PL=0;
-        mat N = sum(membership.Z1,0).t() * sum(membership.Z2,0); // Z1' 1 Z2
-
-        for(unsigned int k=0;k<net.adj_indicator.n_elem;k++)
+        mat N;
+        if(net.has_na)
         {
-               if (!net.present(k))
-               {
-                   model.pi(k).zeros();
-                   continue;
-               }
-               mat machin = membership.Z1.t() * net.adj_indicator(k) * membership.Z2;
-               model.pi(k) = (machin) / N; 
-
-               PL+=accu(machin % log(model.pi(k)));
-
+            N.zeros(membership.Z1.n_cols, membership.Z2.n_cols);
+            for(unsigned int p=0;p<Np.n_elem;p++)
+                N += Np(p);
         }
+        else
+            N = sum(membership.Z1,0).t() * sum(membership.Z2,0); // Z1' 1 Z2
 
-       return(PL);
-
-
+        return bm_m_step(model, net, Np, ones<uvec>(Np.n_elem), N);
 }
 
 

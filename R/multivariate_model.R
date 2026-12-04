@@ -19,9 +19,10 @@ setRefClass("multivariate_model",
             if(any(vapply(adj, anyNA, logical(1))) && !.self$accepts_NA())
             {
                 stop(paste("Missing values (NA) in the adjacency matrices are not supported",
-                           "for multivariate models. They are only supported for scalar",
-                           "models (bernoulli, poisson, gaussian, with or without covariates)",
-                           "and for the independent bernoulli multiplex model."))
+                           "for this multivariate model. They are only supported for scalar",
+                           "models (bernoulli, poisson, gaussian, with or without covariates),",
+                           "for the bernoulli multiplex models (dependent or independent layers)",
+                           "and for the gaussian multivariate model."))
             }
 
             for(i in 1:length(adj))
@@ -105,6 +106,43 @@ setRefClass("multivariate_model",
             # logical matrix of the dyads used by the model: by default, the
             # dyads observed on all the layers
             Reduce(`&`, lapply(adj, function(a) !is.na(a)))
+        },
+        check_partially_observed = function()
+        {
+            # Dependent layers with missing values (the dyads observed on at
+            # least one layer are used): each layer must be observed on some
+            # dyad, and the dependence between two layers is only identified
+            # by the dyads where both are observed
+            if(!any(vapply(adj, anyNA, logical(1)))) return(invisible(NULL))
+            obs <- lapply(adj, function(a)
+            {
+                m <- !is.na(a)
+                if(membership_name != "LBM") diag(m) <- FALSE
+                m
+            })
+            for(k in seq_along(obs))
+            {
+                if(!any(obs[[k]]))
+                {
+                    stop("The layer ", k, " has no observed value",
+                         if(membership_name != "LBM") " off the diagonal", ".")
+                }
+            }
+            never <- character(0)
+            if(length(obs) > 1)
+            {
+                for(k1 in 1:(length(obs)-1)) for(k2 in (k1+1):length(obs))
+                {
+                    if(!any(obs[[k1]] & obs[[k2]])) never <- c(never, paste0("(", k1, ",", k2, ")"))
+                }
+            }
+            if(length(never) > 0)
+            {
+                warning("The layers ", paste(never, collapse = ", "), " are never observed on the same dyads: ",
+                        "their dependence is not identified by the data, and its estimate is arbitrary.",
+                        call. = FALSE)
+            }
+            invisible(NULL)
         },
         data_number = function()
         {

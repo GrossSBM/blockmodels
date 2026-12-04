@@ -1,0 +1,231 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+
+\newcommand{\cK}{\mathcal{K}}
+\newcommand{\cP}{\mathcal{P}}
+\newcommand{\cC}{\mathcal{C}}
+\newcommand{\cD}{\mathcal{D}}
+\newcommand{\NA}{\mathtt{NA}}
+\newcommand{\1}{\mathbf{1}}
+\newtheorem{proposition}{Proposition}
+
+\title{Missing values in dependent multiplex SBM\\[2pt]
+\large\texttt{BM\_bernoulli\_multiplex} and \texttt{BM\_gaussian\_multivariate}}
+\author{Working note}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Setting}
+
+\paragraph{Model.} $n$ nodes, $Q$ blocks, $Z_i \sim \mathcal{M}(1,\bm\alpha)$ independently. The multiplex has
+$L$ layers on the same dyads; for a dyad $(i,j)$ we write $\bm Y_{ij} = (Y_{ij}^1,\dots,Y_{ij}^L)$.
+The set of dyads $\cD$ is $\{(i,j): i\neq j\}$ (SBM), $\{(i,j): i<j\}$ (SBM\_sym) or
+$\{1..n_1\}\times\{1..n_2\}$ (LBM, with $Z^1$, $Z^2$; everything below transposes directly).
+Given $Z_{iq}Z_{jl}=1$, the vectors $\bm Y_{ij}$ are independent with distribution $f_{ql}$:
+\begin{itemize}
+\item \textbf{Bernoulli}: $\bm Y_{ij}\in\{0,1\}^L$, identified with a pattern $k\in\cK=\{0,\dots,2^L-1\}$, and
+  $\mathbb P(\bm Y_{ij}=k \mid q,l)=\pi_{ql}(k)$, with $\sum_{k\in\cK}\pi_{ql}(k)=1$;
+\item \textbf{Gaussian}: $\bm Y_{ij}\sim\mathcal N_L(\bm\mu_{ql},\Sigma)$, $\Sigma$ common to all block pairs.
+\end{itemize}
+
+\paragraph{Missing values.} $R^m_{ij}=1$ if $Y^m_{ij}$ is observed, and $O_{ij}=\{m: R^m_{ij}=1\}\subseteq\{1..L\}$ is the
+set of layers observed on dyad $(i,j)$. We write $\bm Y_{ij}^{O}$ for the observed coordinates.
+
+\textbf{Assumption (MAR, as for the scalar models).} The missingness $R$ is independent of $(Y,Z)$
+and its distribution has no parameter in common with $(\bm\alpha,\theta)$. The missingness is then ignorable and
+inference is based on the likelihood of the observed data $p(\bm Y^O;\bm\alpha,\theta)$, in which each dyad
+contributes through its \emph{marginal} distribution on the observed layers. A dyad with $O_{ij}=\emptyset$ does not
+contribute. (If $R$ depends on the blocks, e.g.\ some actors are sampled less, this is no longer ignorable:
+see Tabouy, Barbillon \& Chiquet, JASA 2020.)
+
+\paragraph{Variational criterion.} With $\tau_{iq}\approx\mathbb P(Z_{iq}=1\mid \bm Y^O)$,
+\begin{equation}\label{eq:J}
+J(\tau,\bm\alpha,\theta)=\sum_{i,q}\tau_{iq}\log\frac{\alpha_q}{\tau_{iq}}
++\sum_{(i,j)\in\cD}\ \sum_{q,l}\tau_{iq}\tau_{jl}\,\log f_{ql}^{O_{ij}}\!\big(\bm Y_{ij}^{O_{ij}}\big),
+\end{equation}
+where $f^O_{ql}$ is the marginal of $f_{ql}$ on the layers $O$ ($\log f^\emptyset_{ql}\equiv 0$).
+The VEM alternates a fixed point on $\tau$ (E step) and a maximisation in $(\bm\alpha,\theta)$ (M step);
+the update of $\bm\alpha$ is unchanged. Without missing values, everything below reduces exactly to the current code.
+
+%=====================================================================
+\section{Dependent Bernoulli multiplex}
+
+\subsection{Observed likelihood of a dyad}
+
+A \emph{partial pattern} is $p\in\{0,1,\NA\}^L$; dyad $(i,j)$ has partial pattern $p_{ij}$
+($p^m_{ij}=Y^m_{ij}$ if $m\in O_{ij}$, $\NA$ otherwise). The full patterns \emph{compatible} with $p$ are
+\[
+\cC(p)=\{k\in\cK:\ k^m=p^m\ \ \forall m\in O(p)\},\qquad |\cC(p)|=2^{L-|O(p)|},
+\]
+and the marginal probability of $p$ in block pair $(q,l)$ is
+\begin{equation}\label{eq:P}
+P_{ql}(p)=\sum_{k\in\cC(p)}\pi_{ql}(k).
+\end{equation}
+For a fully observed $p=k$, $P_{ql}(p)=\pi_{ql}(k)$; for $p=(\NA,\dots,\NA)$, $P_{ql}(p)=1$.
+
+Let $\cP$ be the set of partial patterns that occur in the data, without the all-$\NA$ pattern
+($|\cP|\le\min(3^L-1,|\cD|)$), and for $p\in\cP$ let $A^p$ be the $n\times n$ indicator matrix
+$A^p_{ij}=\1\{p_{ij}=p\}$ (zero diagonal for SBM). The $A^p$ have disjoint supports;
+they generalise the current \texttt{adj\_indicatorZD(k)}, which are the $A^p$ of the full patterns.
+Then
+\[
+\sum_{(i,j)\in\cD}\sum_{q,l}\tau_{iq}\tau_{jl}\log P_{ql}(p_{ij})
+=\sum_{p\in\cP}\sum_{q,l}N^p_{ql}\log P_{ql}(p),\qquad
+N^p=\tau^\top A^p\,\tau\quad(Q\times Q),
+\]
+where $N^p_{ql}$ is the expected number of dyads of partial pattern $p$ in block pair $(q,l)$
+(for SBM\_sym, $A^p$ is the upper triangle, or the symmetric matrix with a factor $1/2$, as in the current code).
+
+\subsection{E step}
+
+The fixed-point equation on $\tau$ is that of the current code, with the full patterns replaced by the
+partial patterns and $\log\pi(k)$ by $\log P(p)$: writing $\Lambda^p=\log P(p)$ ($Q\times Q$, entrywise),
+\begin{align*}
+\text{SBM:}\quad & \log\tau_{iq}=\log\alpha_q+\sum_{p\in\cP}\big[A^p\,\tau\,(\Lambda^{p})^{\top}+(A^p)^\top\tau\,\Lambda^p\big]_{iq}+c_i,\\
+\text{SBM\_sym:}\quad & \log\tau_{iq}=\log\alpha_q+\sum_{p\in\cP}\big[A^p\,\tau\,(\Lambda^{p})^{\top}\big]_{iq}+c_i
+\quad(A^p\ \text{symmetric}),\\
+\text{LBM:}\quad & \log\tau^1_{iq}=\log\alpha^1_q+\sum_{p}\big[A^p\,\tau^2\,(\Lambda^{p})^\top\big]_{iq}+c_i,\qquad
+\log\tau^2_{jl}=\log\alpha^2_l+\sum_{p}\big[(A^p)^\top\tau^1\,\Lambda^{p}\big]_{jl}+c'_j .
+\end{align*}
+A node whose dyads are all missing in one layer (row and column of $\NA$) is still classified through
+its other layers; a node missing in all layers keeps $\tau_i\propto\bm\alpha$.
+
+\subsection{M step for $\pi$}
+
+For each block pair $(q,l)$ separately (for SBM\_sym, $N^p$ is symmetric and so is the solution), maximise
+\begin{equation}\label{eq:F}
+F_{ql}(\pi_{ql})=\sum_{p\in\cP}N^p_{ql}\,\log\sum_{k\in\cC(p)}\pi_{ql}(k)
+\quad\text{s.t.}\quad \pi_{ql}(k)\ge0,\ \sum_k\pi_{ql}(k)=1 .
+\end{equation}
+This is the log-likelihood of a multinomial observed with coarsening: there is no closed form in general, but
+an EM (minorise--maximise) iteration is explicit. Introduce the full pattern as latent, with conditional
+probabilities at the current value $\pi^{(t)}$
+\[
+w^{(t)}_{ql}(k\mid p)=\frac{\pi^{(t)}_{ql}(k)}{P^{(t)}_{ql}(p)}\,\1\{k\in\cC(p)\}.
+\]
+By Jensen, $\log\sum_{k\in\cC(p)}\pi(k)\ \ge\ \sum_{k\in\cC(p)}w^{(t)}(k\mid p)\log\frac{\pi(k)}{w^{(t)}(k\mid p)}$,
+with equality at $\pi=\pi^{(t)}$. Maximising the minorant under the simplex constraint gives
+\begin{equation}\label{eq:MM}
+\boxed{\ \pi^{(t+1)}_{ql}(k)=\frac{\pi^{(t)}_{ql}(k)}{N_{ql}}\sum_{p\in\cP:\ k\in\cC(p)}\frac{N^p_{ql}}{P^{(t)}_{ql}(p)},
+\qquad N_{ql}=\sum_{p\in\cP}N^p_{ql}\ }
+\end{equation}
+i.e.\ the usual ``expected counts / total'', the count of a partial pattern $p$ being shared among its
+compatible full patterns proportionally to their current probabilities. $N_{ql}$ is the expected number of dyads
+observed on at least one layer.
+
+\begin{proposition}\label{prop}
+\begin{enumerate}
+\item Without missing values, $\cC(p)=\{p\}$ and \eqref{eq:MM} is $\pi_{ql}(k)=N^k_{ql}/N_{ql}$, the current M step (one iteration, exact).
+\item Each iteration of \eqref{eq:MM} increases $F_{ql}$, hence the criterion $J$: one iteration per VEM step
+  is a generalised EM step and the VEM remains monotone.
+\item $F_{ql}$ is concave in $\pi_{ql}$ (sum of logarithms of linear forms), so the iterations of \eqref{eq:MM}
+  started from a $\pi^{(0)}$ with positive entries converge to a global maximiser of \eqref{eq:F}.
+\end{enumerate}
+\end{proposition}
+
+\paragraph{Practical choices.}
+\begin{itemize}
+\item \emph{Inner iterations.} Iterate \eqref{eq:MM} a few times (or to a tolerance) inside each M step; the cost is
+  $O(|\cP|\,2^{L-\min|O|}\,Q^2)$, negligible compared to the E step. Warm start from the $\pi$ of the previous VEM step.
+\item \emph{Initialisation} (first M step): the first iteration from the uniform distribution,
+  $\pi^{(0)}_{ql}(k)=\frac1{N_{ql}}\sum_{p:\,k\in\cC(p)}N^p_{ql}/|\cC(p)|$.
+\item \emph{Zero probabilities.} \eqref{eq:MM} is multiplicative: a pattern $k$ compatible with no observed partial
+  pattern gets $\pi(k)=0$ and stays at $0$. This generalises the current \texttt{present(k)}:
+  $k$ is skipped iff no $p\in\cP$ has $k\in\cC(p)$. Every $p\in\cP$ keeps $P_{ql}(p)>0$, so $\log P$ is finite.
+\item \emph{Identifiability.} The marginals of each layer are identified by the dyads where it is observed, but the
+  dependence between layers $m$ and $m'$ only by the dyads where both are observed. If two layers are never observed
+  together, $F_{ql}$ is flat in some directions and the maximiser is not unique (it then depends on $\pi^{(0)}$).
+  Worth a warning in \textbf{sbm}.
+\item \emph{Value returned by \texttt{m\_step}}: $\mathrm{PL}=\sum_{p\in\cP}\sum_{q,l}N^p_{ql}\log P_{ql}(p)$ at the new $\pi$.
+\end{itemize}
+
+\subsection{ICL}
+
+Same form as now, the number of observations being the number of dyads observed on at least one layer:
+\[
+\mathrm{ICL}=\log p(\bm Y^O,\hat Z;\hat{\bm\alpha},\hat\pi)-\tfrac12 (Q-1)\log n-\tfrac12\,\nu\,\log
+\big|\{(i,j)\in\cD: O_{ij}\ne\emptyset\}\big|,
+\]
+with $\nu=(2^L-1)Q^2$ (SBM), $(2^L-1)Q(Q+1)/2$ (SBM\_sym), $(2^L-1)Q_1Q_2$ (LBM).
+Without missing values this is the current penalty ($\log n(n-1)$, $\log n(n-1)/2$, $\log n_1n_2$).
+
+\subsection{Implementation notes (\texttt{bernoulli\_multiplex.h})}
+\begin{itemize}
+\item \texttt{network}: build $\cP$ from the data (encode each dyad as an integer in base 3), keep only the
+  patterns that occur, store $A^p$ (dense, or sparse when $|\cP|$ is large) and, for each $p$, the list $\cC(p)$.
+  With $L\le 10$ and in practice few distinct partial patterns, this stays small; dense storage costs
+  $|\cP|\,n^2$ instead of $2^L n^2$.
+\item \texttt{e\_fixed\_step}: loop over $p\in\cP$ with $\log P(p)$ in place of $\log\pi(k)$.
+\item \texttt{m\_step}: compute the $N^p$, then iterate \eqref{eq:MM}; $\pi$ must be kept between VEM steps (warm start),
+  or recomputed from the uniform start each time (a few more inner iterations).
+\item Without $\NA$, $\cP$ is the set of present full patterns and the code path is identical to the current one.
+\end{itemize}
+
+%=====================================================================
+\section{Dependent Gaussian multiplex}
+
+\subsection{E step}
+
+Group the dyads by their set of observed layers $O$ (at most $2^L-1$ non-empty sets):
+$B^O_{ij}=\1\{O_{ij}=O\}$. The marginal is $\bm Y^O_{ij}\sim\mathcal N(\bm\mu_{ql}^O,\Sigma_{OO})$; with
+$W^O=\Sigma_{OO}^{-1}$,
+\[
+\log f^O_{ql}(\bm y^O)=\underbrace{-\tfrac{|O|}2\log 2\pi-\tfrac12\log|\Sigma_{OO}|-\tfrac12\,\bm y^{O\top}W^O\bm y^O}_{\text{does not depend on }(q,l)}
++\bm y^{O\top}W^O\bm\mu^O_{ql}-\tfrac12\,\bm\mu^{O\top}_{ql}W^O\bm\mu^O_{ql}.
+\]
+The first term does not depend on the blocks and cancels in the normalisation of $\tau_i$. Define the transformed data
+$\tilde Y^{O,m}_{ij}=B^O_{ij}\sum_{m'\in O}W^O_{mm'}Y^{m'}_{ij}$ ($m\in O$) and $c^O_{ql}=\bm\mu^{O\top}_{ql}W^O\bm\mu^O_{ql}$.
+For SBM,
+\[
+\log\tau_{iq}=\log\alpha_q+\sum_{O}\Big[\sum_{m\in O}\big(\tilde Y^{O,m}\tau\,(\mu^{m})^\top+(\tilde Y^{O,m})^\top\tau\,\mu^{m}\big)
+-\tfrac12\big(B^O\tau\,(c^O)^\top+(B^O)^\top\tau\,c^O\big)\Big]_{iq}+c_i,
+\]
+($\mu^m$ the $Q\times Q$ matrix of the means of layer $m$), and likewise for SBM\_sym and LBM.
+This is the current computation with \texttt{mu\_tilde}, done once per observed set $O$ with $\Sigma_{OO}^{-1}$.
+
+\subsection{M step: EM for the missing coordinates}
+
+Standard EM for a Gaussian with missing coordinates (Little \& Rubin, ch.\ 11). For dyad $(i,j)$ with observed set
+$O$ and missing set $M=O^c$, in block pair $(q,l)$, at the current $(\bm\mu^{(t)},\Sigma^{(t)})$:
+\[
+\hat{\bm y}_{ij,ql}=\begin{pmatrix}\bm y^O_{ij}\\ \bm\mu^M_{ql}+\Sigma_{MO}\Sigma_{OO}^{-1}(\bm y^O_{ij}-\bm\mu^O_{ql})\end{pmatrix},
+\qquad
+C^{O}=\begin{pmatrix}0&0\\0&\Sigma_{MM}-\Sigma_{MO}\Sigma_{OO}^{-1}\Sigma_{OM}\end{pmatrix},
+\]
+(conditional mean and covariance of $\bm Y_{ij}$; $C^O$ does not depend on the dyad nor on the blocks). Then
+\begin{align}
+\bm\mu^{(t+1)}_{ql}&=\frac{\sum_{(i,j)}\tau_{iq}\tau_{jl}\,\1\{O_{ij}\ne\emptyset\}\ \hat{\bm y}_{ij,ql}}{N_{ql}},\qquad
+N_{ql}=\sum_{(i,j):\,O_{ij}\neq\emptyset}\tau_{iq}\tau_{jl},\\
+\Sigma^{(t+1)}&=\frac1{N}\sum_{(i,j):\,O_{ij}\neq\emptyset}\ \sum_{q,l}\tau_{iq}\tau_{jl}
+\Big[(\hat{\bm y}_{ij,ql}-\bm\mu^{(t+1)}_{ql})(\hat{\bm y}_{ij,ql}-\bm\mu^{(t+1)}_{ql})^\top+C^{O_{ij}}\Big],
+\end{align}
+$N=\sum_{ql}N_{ql}$ the number of dyads observed on at least one layer. Without missing values,
+$\hat{\bm y}=\bm y$, $C=0$ and these are the current updates. As for the Bernoulli model, this is a generalised EM step
+(monotone), which can be iterated inside the M step; the observed-data objective is no longer concave in $(\bm\mu,\Sigma)$,
+so the inner iterations only reach a local maximum.
+
+In matrix form, the sums only need, for each $O$, the products $\tau^\top (B^O\circ Y^m)\,\tau$ and
+$\tau^\top B^O\tau$ (the conditional mean is affine in $\bm y^O$), plus the second-order terms
+$\tau^\top(B^O\circ Y^mY^{m'})\tau$ for $m,m'\in O$.
+
+\paragraph{ICL.} As above with $\nu=Q^2L+L(L+1)/2$ (SBM; $Q(Q+1)/2\,L+\dots$ for SBM\_sym, $Q_1Q_2L+\dots$ for LBM)
+and the number of dyads observed on at least one layer.
+
+%=====================================================================
+\section{Summary}
+\begin{center}
+\begin{tabular}{lll}
+ & Bernoulli & Gaussian\\\hline
+E step & $\log\pi(k)\to\log P(p)$, loop on partial patterns & one $\Sigma_{OO}^{-1}$ per observed set $O$\\
+M step & multiplicative update \eqref{eq:MM}, concave & EM with conditional mean/covariance\\
+Without NA & identical to the current code & identical to the current code\\
+ICL & $\log(\#\text{dyads observed on}\ge1\text{ layer})$ & same
+\end{tabular}
+\end{center}
+
+\end{document}

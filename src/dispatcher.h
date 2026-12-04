@@ -3,6 +3,7 @@
 
 #include <RcppArmadillo.h>
 #include <string>
+#include <map>
 
 using namespace arma;
 

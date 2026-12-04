@@ -9,6 +9,14 @@ BM_gaussian_multivariate <- setRefClass("BM_gaussian_multivariate",
                             adj = adj,
                             ...)
             .self$postinit()
+            .self$check_partially_observed()
+        },
+        # Missing values: the dyads observed on at least one layer contribute
+        # through the marginal density of their observed layers
+        accepts_NA = function() { TRUE },
+        observed_dyads = function()
+        {
+            Reduce(`|`, lapply(adj, function(a) !is.na(a)))
         },
         plot_parameters = function(Q)
         {
@@ -42,6 +50,9 @@ BM_gaussian_multivariate <- setRefClass("BM_gaussian_multivariate",
             for(k in 1:length(adj))
             {
                 res[[k]] <- (adj[[k]]-pred[[k]])
+                # null residuals on the missing entries: they must not
+                # drive the initializations (splits of the groups)
+                res[[k]][is.na(res[[k]])] <- 0
             }
 
             normalized_residual <- list()

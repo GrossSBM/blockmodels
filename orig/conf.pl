@@ -47,6 +47,9 @@ $config{'MULTIVARIATE_MODEL_ARG_ITEM'} =
 $config{'MULTIVARIATE_MODEL_NA_ARG_ITEM'} = 
     "\\item{adj}{The list of adjacency matrices. All matrices must have the same size. They may contain missing values (\\code{NA}): the missing entries are ignored in the likelihood, the estimation of the parameters and the ICL. As the layers are independent given the blocks, a dyad missing on some layers only still contributes through its observed layers. This assumes that the entries are missing at random. The diagonal is ignored for SBM and SBM_sym memberships.}";
 
+$config{'MULTIVARIATE_MODEL_NA_DEP_ARG_ITEM'} = 
+    "\\item{adj}{The list of adjacency matrices. All matrices must have the same size. They may contain missing values (\\code{NA}): a dyad contributes through the marginal law of the layers observed on it (the layers are dependent given the blocks), and a dyad observed on no layer is ignored; the number of observations in the ICL is the number of dyads observed on at least one layer. This assumes that the entries are missing at random. The dependence between two layers is only informed by the dyads where both are observed: a warning is issued when two layers are never observed together. The diagonal is ignored for SBM and SBM_sym memberships.}";
+
 $config{'METHODS_SECTION'} =
     "\\describe{\n".
     "\\item{\\code{\$estimate(reinitialization_effort = 1)}}{Estimation: exploration of the numbers of groups (splits and merges of the groups). Can be run again with a higher reinitialization effort.}\n".
